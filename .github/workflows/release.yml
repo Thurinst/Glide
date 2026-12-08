@@ -27,9 +27,12 @@ env:
 jobs:
   build-macos:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - name: 选定 Xcode 16.4（macOS 15 SDK，CGWindowListCreateImage 仍可用）
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer && xcodebuild -version
 
       - name: 生成图标 .icns（蓝底「译」字标）
         run: |
