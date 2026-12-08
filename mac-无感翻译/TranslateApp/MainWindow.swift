@@ -2,10 +2,15 @@ import AppKit
 import AVFoundation
 import UniformTypeIdentifiers
 
+/// 不拦截鼠标点击的标签：点击会透传给下层的输入框（用于输入区 / 输出区左上角的小标签和 placeholder）
+private final class PassthroughLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// 主窗口：输入翻译工作台。
 /// 左侧历史记录（搜索 / 收藏 / 删除 / 导出），右侧原文输入 + 源/目标语言切换 + 译文区 + 其他引擎对照。
 /// 源语言与目标语言相同时自动走 AI 润色模式（需填 AI Key）。
-final class MainWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSControlTextEditingDelegate, NSSearchFieldDelegate {
+final class MainWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSControlTextEditingDelegate, NSSearchFieldDelegate, NSTextViewDelegate {
 
     private let inputView = NSTextView()
     private let outputView = NSTextView()
@@ -17,21 +22,38 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private let polishHintLabel = NSTextField(labelWithString: "")
     private let historyTable = NSTableView()
     private let searchField = NSSearchField()
+    private let historyCountLabel = NSTextField(labelWithString: "")
+    private let inputPlaceholderLabel = PassthroughLabel(labelWithString: "输入要翻译的文字…")
     private var filtered: [HistoryRecord] = []
     private var task: Task<Void, Never>?
     private let synthesizer = AVSpeechSynthesizer()
+    private var autoTranslateTimer: Timer?
+    private var suppressAutoTranslate = false
+
+    /// 历史记录时间格式，如 12-08 23:25
+    private static let historyTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
 
     convenience init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 620),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
         win.title = "无感翻译"
-        win.minSize = NSSize(width: 720, height: 480)
+        win.minSize = NSSize(width: 800, height: 520)
         win.center()
         self.init(window: win)
         buildUI()
         reloadHistory()
         updatePolishHint()
+        updateInputPlaceholder()
+    }
+
+    deinit {
+        autoTranslateTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
     }
 
     // MARK: UI
@@ -40,48 +62,82 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         guard let content = window?.contentView else { return }
 
         // ---- 左侧：历史记录 ----
+        let historyTitleLabel = NSTextField(labelWithString: "历史记录")
+        historyTitleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        historyTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        historyCountLabel.font = .systemFont(ofSize: 11)
+        historyCountLabel.textColor = .secondaryLabelColor
+        historyCountLabel.translatesAutoresizingMaskIntoConstraints = false
+        let historyTitleRow = NSStackView(views: [historyTitleLabel, historyCountLabel])
+        historyTitleRow.orientation = .horizontal
+        historyTitleRow.alignment = .centerY
+        historyTitleRow.distribution = .equalSpacing
+        historyTitleRow.translatesAutoresizingMaskIntoConstraints = false
+
         searchField.placeholderString = "搜索历史记录…"
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
         historyTable.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HistoryColumn")))
         historyTable.headerView = nil
-        historyTable.rowHeight = 46
+        historyTable.rowHeight = 56
+        historyTable.intercellSpacing = NSSize(width: 0, height: 4)
         historyTable.delegate = self
         historyTable.dataSource = self
+        historyTable.target = self
+        historyTable.doubleAction = #selector(historyDoubleClicked)
         let tableScroll = NSScrollView()
         tableScroll.documentView = historyTable
         tableScroll.hasVerticalScroller = true
+        tableScroll.borderType = .noBorder
+        tableScroll.drawsBackground = false
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
 
+        // 按钮区改成两行，避免 7 个按钮挤在一行被裁切
         let favButton = NSButton(title: "★ 收藏", target: self, action: #selector(toggleFavoriteSelected))
         favButton.bezelStyle = .rounded
         favButton.controlSize = .small
         let delButton = NSButton(title: "删除", target: self, action: #selector(deleteSelected))
         delButton.bezelStyle = .rounded
         delButton.controlSize = .small
-        let csvButton = NSButton(title: "导出 CSV", target: self, action: #selector(exportCSV))
-        csvButton.bezelStyle = .rounded
-        csvButton.controlSize = .small
-        let ankiButton = NSButton(title: "导出 Anki", target: self, action: #selector(exportAnki))
-        ankiButton.bezelStyle = .rounded
-        ankiButton.controlSize = .small
+        let clearHistoryButton = NSButton(title: "清空", target: self, action: #selector(clearHistory))
+        clearHistoryButton.bezelStyle = .rounded
+        clearHistoryButton.controlSize = .small
+        let historyButtonsRow1 = NSStackView(views: [favButton, delButton, clearHistoryButton])
+        historyButtonsRow1.orientation = .horizontal
+        historyButtonsRow1.distribution = .fillEqually
+        historyButtonsRow1.spacing = 6
+        historyButtonsRow1.translatesAutoresizingMaskIntoConstraints = false
+
+        let exportPopup = NSPopUpButton()
+        exportPopup.pullsDown = true
+        exportPopup.addItem(withTitle: "导出")
+        exportPopup.addItem(withTitle: "导出 CSV")
+        exportPopup.addItem(withTitle: "导出 Anki")
+        exportPopup.target = self
+        exportPopup.action = #selector(exportMenuChosen(_:))
+        exportPopup.controlSize = .small
+        exportPopup.translatesAutoresizingMaskIntoConstraints = false
         let speakHistoryButton = NSButton(title: "朗读", target: self, action: #selector(speakSelectedHistory))
         speakHistoryButton.bezelStyle = .rounded
         speakHistoryButton.controlSize = .small
         let copyHistoryButton = NSButton(title: "复制", target: self, action: #selector(copySelectedHistory))
         copyHistoryButton.bezelStyle = .rounded
         copyHistoryButton.controlSize = .small
-        let clearHistoryButton = NSButton(title: "清空", target: self, action: #selector(clearHistory))
-        clearHistoryButton.bezelStyle = .rounded
-        clearHistoryButton.controlSize = .small
-        let historyButtons = NSStackView(views: [favButton, delButton, speakHistoryButton, copyHistoryButton, clearHistoryButton, csvButton, ankiButton])
-        historyButtons.orientation = .horizontal
+        let historyButtonsRow2 = NSStackView(views: [exportPopup, speakHistoryButton, copyHistoryButton])
+        historyButtonsRow2.orientation = .horizontal
+        historyButtonsRow2.distribution = .fillEqually
+        historyButtonsRow2.spacing = 6
+        historyButtonsRow2.translatesAutoresizingMaskIntoConstraints = false
+
+        let historyButtons = NSStackView(views: [historyButtonsRow1, historyButtonsRow2])
+        historyButtons.orientation = .vertical
         historyButtons.spacing = 6
         historyButtons.translatesAutoresizingMaskIntoConstraints = false
 
-        let historyStack = NSStackView(views: [searchField, tableScroll, historyButtons])
+        let historyStack = NSStackView(views: [historyTitleRow, searchField, tableScroll, historyButtons])
         historyStack.orientation = .vertical
+        historyStack.alignment = .fill
         historyStack.spacing = 8
         historyStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -110,24 +166,75 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         langRow.spacing = 8
         langRow.translatesAutoresizingMaskIntoConstraints = false
 
+        // 输入区：圆角边框 + 左上角“原文”小标签 + placeholder
         inputView.font = .systemFont(ofSize: 14)
         inputView.isRichText = false
         inputView.allowsUndo = true
+        inputView.delegate = self
+        inputView.textContainerInset = NSSize(width: 8, height: 26)
+        inputView.drawsBackground = false
+        inputView.backgroundColor = .clear
         let inputScroll = NSScrollView()
         inputScroll.documentView = inputView
         inputScroll.hasVerticalScroller = true
-        inputScroll.borderType = .bezelBorder
+        inputScroll.borderType = .noBorder
+        inputScroll.backgroundColor = .controlBackgroundColor
+        inputScroll.drawsBackground = true
+        inputScroll.wantsLayer = true
+        inputScroll.layer?.cornerRadius = 8
+        inputScroll.layer?.borderWidth = 1
+        inputScroll.layer?.borderColor = NSColor.separatorColor.cgColor
+        inputScroll.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        inputScroll.layer?.masksToBounds = true
         inputScroll.translatesAutoresizingMaskIntoConstraints = false
+        let inputCaption = PassthroughLabel(labelWithString: "原文")
+        inputCaption.font = .systemFont(ofSize: 11)
+        inputCaption.textColor = .secondaryLabelColor
+        inputCaption.translatesAutoresizingMaskIntoConstraints = false
+        inputScroll.addSubview(inputCaption)
+        NSLayoutConstraint.activate([
+            inputCaption.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 8),
+            inputCaption.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 12),
+        ])
+        inputPlaceholderLabel.font = .systemFont(ofSize: 14)
+        inputPlaceholderLabel.textColor = .placeholderTextColor
+        inputPlaceholderLabel.translatesAutoresizingMaskIntoConstraints = false
+        inputScroll.addSubview(inputPlaceholderLabel)
+        NSLayoutConstraint.activate([
+            inputPlaceholderLabel.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 26),
+            inputPlaceholderLabel.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 13),
+        ])
 
+        // 输出区：圆角边框 + 左上角“译文”小标签
         outputView.font = .systemFont(ofSize: 14)
         outputView.isRichText = false
         outputView.isEditable = false
         outputView.isSelectable = true
+        outputView.textContainerInset = NSSize(width: 8, height: 26)
+        outputView.drawsBackground = false
+        outputView.backgroundColor = .clear
         let outputScroll = NSScrollView()
         outputScroll.documentView = outputView
         outputScroll.hasVerticalScroller = true
-        outputScroll.borderType = .bezelBorder
+        outputScroll.borderType = .noBorder
+        outputScroll.backgroundColor = .controlBackgroundColor
+        outputScroll.drawsBackground = true
+        outputScroll.wantsLayer = true
+        outputScroll.layer?.cornerRadius = 8
+        outputScroll.layer?.borderWidth = 1
+        outputScroll.layer?.borderColor = NSColor.separatorColor.cgColor
+        outputScroll.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        outputScroll.layer?.masksToBounds = true
         outputScroll.translatesAutoresizingMaskIntoConstraints = false
+        let outputCaption = PassthroughLabel(labelWithString: "译文")
+        outputCaption.font = .systemFont(ofSize: 11)
+        outputCaption.textColor = .secondaryLabelColor
+        outputCaption.translatesAutoresizingMaskIntoConstraints = false
+        outputScroll.addSubview(outputCaption)
+        NSLayoutConstraint.activate([
+            outputCaption.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 8),
+            outputCaption.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 12),
+        ])
 
         polishHintLabel.font = .systemFont(ofSize: 11)
         polishHintLabel.textColor = .controlAccentColor
@@ -140,7 +247,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         alternatesLabel.cell?.wraps = true
         alternatesLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        // 翻译主按钮：accent 底色 + 白字
         translateButton.bezelStyle = .rounded
+        translateButton.controlSize = .large
+        translateButton.bezelColor = .controlAccentColor
+        translateButton.contentTintColor = .white
         translateButton.target = self
         translateButton.action = #selector(doTranslate)
         translateButton.keyEquivalent = "\r"
@@ -162,7 +273,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
         let mainStack = NSStackView(views: [langRow, polishHintLabel, inputScroll, outputScroll, alternatesLabel, actionRow, statusLabel])
         mainStack.orientation = .vertical
-        mainStack.alignment = .leading
+        mainStack.alignment = .fill
         mainStack.spacing = 8
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         mainStack.setCustomSpacing(2, after: langRow)
@@ -183,7 +294,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
             root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
             root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-            historyStack.widthAnchor.constraint(equalToConstant: 300),
+            historyStack.widthAnchor.constraint(equalToConstant: 320),
             historyStack.topAnchor.constraint(equalTo: root.topAnchor),
             historyStack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
@@ -193,6 +304,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             inputScroll.heightAnchor.constraint(equalToConstant: 150),
             outputScroll.heightAnchor.constraint(equalToConstant: 150),
         ])
+
+        // 历史记录变化（划词新增 / 清空 / 收藏 / 删除）后实时刷新列表
+        NotificationCenter.default.addObserver(self, selector: #selector(historyStoreDidChange), name: HistoryStore.didChangeNotification, object: nil)
     }
 
     // MARK: 语言
@@ -325,8 +439,41 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     func openWithText(_ text: String) {
         showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
-        inputView.string = text
+        setInputTextProgrammatically(text)
         doTranslate()
+    }
+
+    // MARK: 输入框 placeholder 与自动翻译
+
+    /// 输入框为空时显示 placeholder，有文字时隐藏
+    private func updateInputPlaceholder() {
+        inputPlaceholderLabel.isHidden = !inputView.string.isEmpty
+    }
+
+    /// 程序设置输入框文字（点历史记录 / 外部打开）时走这里：不触发自动翻译
+    private func setInputTextProgrammatically(_ text: String) {
+        suppressAutoTranslate = true
+        inputView.string = text
+        suppressAutoTranslate = false
+        autoTranslateTimer?.invalidate()
+        autoTranslateTimer = nil
+        updateInputPlaceholder()
+    }
+
+    /// 用户停下输入 0.8 秒后自动翻译
+    private func scheduleAutoTranslate() {
+        autoTranslateTimer?.invalidate()
+        autoTranslateTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+            self?.doTranslate()
+        }
+    }
+
+    /// NSTextViewDelegate：只响应输入框的真实键盘输入，程序设置文字时不触发自动翻译
+    func textDidChange(_ notification: Notification) {
+        guard let textView = notification.object as? NSTextView, textView === inputView else { return }
+        updateInputPlaceholder()
+        guard !suppressAutoTranslate else { return }
+        scheduleAutoTranslate()
     }
 
     // MARK: 历史记录
@@ -334,6 +481,16 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     func reloadHistory() {
         filtered = HistoryStore.shared.search(searchField.stringValue)
         historyTable.reloadData()
+        historyCountLabel.stringValue = filtered.isEmpty ? "" : "共 \(filtered.count) 条"
+    }
+
+    /// HistoryStore 变化（划词新增 / 清空 / 收藏 / 删除）时实时刷新列表
+    @objc private func historyStoreDidChange() {
+        if Thread.isMainThread {
+            reloadHistory()
+        } else {
+            DispatchQueue.main.async { [weak self] in self?.reloadHistory() }
+        }
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { filtered.count }
@@ -345,7 +502,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             cell = NSTableCellView()
             cell?.identifier = cellID
             let tf = NSTextField(labelWithString: "")
-            tf.font = .systemFont(ofSize: 12)
+            tf.font = .systemFont(ofSize: 14, weight: .semibold)
             tf.lineBreakMode = .byTruncatingTail
             tf.translatesAutoresizingMaskIntoConstraints = false
             let sub = NSTextField(labelWithString: "")
@@ -360,11 +517,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             NSLayoutConstraint.activate([
                 tf.leadingAnchor.constraint(equalTo: cell!.leadingAnchor, constant: 4),
                 tf.trailingAnchor.constraint(equalTo: cell!.trailingAnchor, constant: -4),
-                tf.topAnchor.constraint(equalTo: cell!.topAnchor, constant: 5),
+                tf.topAnchor.constraint(equalTo: cell!.topAnchor, constant: 8),
                 sub.leadingAnchor.constraint(equalTo: cell!.leadingAnchor, constant: 4),
                 sub.trailingAnchor.constraint(equalTo: cell!.trailingAnchor, constant: -4),
-                sub.topAnchor.constraint(equalTo: tf.bottomAnchor, constant: 3),
-                sub.bottomAnchor.constraint(lessThanOrEqualTo: cell!.bottomAnchor, constant: -5),
+                sub.topAnchor.constraint(equalTo: tf.bottomAnchor, constant: 4),
+                sub.bottomAnchor.constraint(lessThanOrEqualTo: cell!.bottomAnchor, constant: -8),
             ])
         }
         let record = filtered[row]
@@ -373,6 +530,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         var parts: [String] = [preview]
         if !record.languageLabel.isEmpty { parts.append(record.languageLabel) }
         parts.append(record.engine)
+        parts.append(Self.historyTimeFormatter.string(from: record.date))
         if let sub = cell?.subviews.first(where: { $0.identifier?.rawValue == "HistorySubtitle" }) as? NSTextField {
             sub.stringValue = parts.joined(separator: " · ")
         }
@@ -383,9 +541,23 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = historyTable.selectedRow
         guard row >= 0, row < filtered.count else { return }
-        let record = filtered[row]
-        // 点一条历史记录，把原文和译文载入右侧工作台，原文和译文都能朗读
-        inputView.string = record.source
+        loadRecordIntoWorkbench(filtered[row])
+    }
+
+    /// 双击历史记录也载入工作台（单击选中没触发时兜底）
+    @objc private func historyDoubleClicked() {
+        let row = historyTable.clickedRow
+        guard row >= 0, row < filtered.count else { return }
+        loadRecordIntoWorkbench(filtered[row])
+    }
+
+    /// 把一条历史记录载入右侧工作台：原文、译文、语言、状态都同步；保证在主线程执行
+    private func loadRecordIntoWorkbench(_ record: HistoryRecord) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.loadRecordIntoWorkbench(record) }
+            return
+        }
+        setInputTextProgrammatically(record.source)
         outputView.string = record.translation
         alternatesLabel.stringValue = ""
         if record.sourceLang == "zh" {
@@ -440,6 +612,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         HistoryStore.shared.clearKeepingFavorites()
         reloadHistory()
         statusLabel.stringValue = "已清空历史记录（收藏的生词已保留）"
+    }
+
+    /// 导出弹出菜单（pull-down）：第 0 项是标题“导出”，1 是 CSV，2 是 Anki
+    @objc private func exportMenuChosen(_ sender: NSPopUpButton) {
+        switch sender.indexOfSelectedItem {
+        case 1: exportCSV()
+        case 2: exportAnki()
+        default: break
+        }
     }
 
     /// 朗读当前选中的历史记录的译文；没有选中时什么都不做

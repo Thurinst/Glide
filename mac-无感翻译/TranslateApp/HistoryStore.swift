@@ -1,5 +1,10 @@
 import Foundation
 
+extension Notification.Name {
+    /// 历史记录变化（新增 / 收藏 / 删除 / 清空）时发出，主窗口监听后实时刷新列表
+    static let historyStoreDidChange = Notification.Name("HistoryStoreDidChange")
+}
+
 /// 一条翻译记录
 struct HistoryRecord: Codable, Identifiable {
     var id: UUID
@@ -51,6 +56,9 @@ final class HistoryStore {
     static let shared = HistoryStore()
     static let maxRecords = 500
 
+    /// 历史记录变化通知名（供主窗口监听）
+    static let didChangeNotification: Notification.Name = .historyStoreDidChange
+
     private let fileURL: URL
     private(set) var records: [HistoryRecord] = []
 
@@ -73,6 +81,11 @@ final class HistoryStore {
         try? data.write(to: fileURL, options: .atomic)
     }
 
+    /// 记录变化后发通知，主窗口收到即实时刷新列表
+    private func postChange() {
+        NotificationCenter.default.post(name: HistoryStore.didChangeNotification, object: nil)
+    }
+
     /// 新记录插到最前面；相同原文去重（删旧的再插）
     func add(source: String, translation: String, engine: String, sourceLang: String = "", targetLang: String = "") {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -83,28 +96,33 @@ final class HistoryStore {
             records = Array(records.prefix(HistoryStore.maxRecords))
         }
         save()
+        postChange()
     }
 
     func toggleFavorite(id: UUID) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
         records[i].favorite.toggle()
         save()
+        postChange()
     }
 
     func delete(id: UUID) {
         records.removeAll { $0.id == id }
         save()
+        postChange()
     }
 
     func clear() {
         records.removeAll()
         save()
+        postChange()
     }
 
     /// 清空历史但保留收藏的生词（生词本不受影响）
     func clearKeepingFavorites() {
         records.removeAll { !$0.favorite }
         save()
+        postChange()
     }
 
     func favorites() -> [HistoryRecord] {
