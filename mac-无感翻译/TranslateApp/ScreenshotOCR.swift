@@ -1,4 +1,6 @@
 import AppKit
+import CoreVideo
+import ScreenCaptureKit
 import Vision
 
 /// 截图 OCR 选区遮罩：全屏半透明黑底，鼠标拖框选区，松开后截取该区域。
@@ -118,31 +120,55 @@ final class ScreenshotOCR {
         // 等遮罩完全消失再截图，避免把遮罩本身截进去
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self = self else { return }
-            // 选区坐标换算到 CG 屏幕坐标：窗口原点在屏幕原点，视图坐标与 CG 坐标一致（左下原点）
-            let cgRect = CGRect(x: screen.frame.origin.x + rect.origin.x,
-                                y: screen.frame.origin.y + rect.origin.y,
-                                width: rect.width, height: rect.height)
-            guard let image = CGWindowListCreateImage(cgRect, .optionOnScreenOnly, kCGNullWindowID, .bestResolution) else {
-                if !silent { self.onError?("截图失败，请重试") }
-                return
-            }
-            self.recognize(image: image) { [weak self] text in
+            Task { [weak self] in
                 guard let self = self else { return }
-                guard let text = text, !text.isEmpty else {
-                    if !silent { self.onError?("没有识别到文字，请换个区域再试") }
+                guard let image = await self.captureSelection(rect, on: screen) else {
+                    if !silent {
+                        await MainActor.run { self.onError?("截图失败，请重试") }
+                    }
                     return
                 }
-                if silent {
-                    self.onSilentText?(text)
-                } else {
-                    // 选区换算成屏幕坐标（多显示器时窗口原点不在 0,0），供悬浮窗定位
-                    let screenRect = NSRect(x: screen.frame.origin.x + rect.origin.x,
-                                            y: screen.frame.origin.y + rect.origin.y,
-                                            width: rect.width, height: rect.height)
-                    self.onTextRecognized?(text, screenRect)
+                self.recognize(image: image) { [weak self] text in
+                    guard let self = self else { return }
+                    guard let text = text, !text.isEmpty else {
+                        if !silent { self.onError?("没有识别到文字，请换个区域再试") }
+                        return
+                    }
+                    if silent {
+                        self.onSilentText?(text)
+                    } else {
+                        // 选区换算成屏幕坐标（多显示器时窗口原点不在 0,0），供悬浮窗定位
+                        let screenRect = NSRect(x: screen.frame.origin.x + rect.origin.x,
+                                                y: screen.frame.origin.y + rect.origin.y,
+                                                width: rect.width, height: rect.height)
+                        self.onTextRecognized?(text, screenRect)
+                    }
                 }
             }
         }
+    }
+
+    /// ScreenCaptureKit 截图：找到选区所在的显示器，用 sourceRect 只截选区。
+    /// sourceRect 用显示器局部坐标、左上原点；rect 是遮罩视图坐标（显示器局部、左下原点），y 需要翻转。
+    /// 需要“屏幕录制”权限，未授权时 captureImage 抛错，这里返回 nil 走 onError 提示。
+    private func captureSelection(_ rect: NSRect, on screen: NSScreen) async -> CGImage? {
+        // NSScreen → CGDirectDisplayID（deviceDescription 里的 NSScreenNumber）
+        guard let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+        let displayID = CGDirectDisplayID(num.uint32Value)
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+              let display = content.displays.first(where: { $0.displayID == displayID }) else { return nil }
+        let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        let config = SCStreamConfiguration()
+        config.sourceRect = CGRect(x: rect.minX,
+                                   y: screen.frame.height - rect.maxY,
+                                   width: rect.width, height: rect.height)
+        let scale = screen.backingScaleFactor
+        config.width = max(1, Int(rect.width * scale))
+        config.height = max(1, Int(rect.height * scale))
+        config.pixelFormat = kCVPixelFormatType_32BGRA
+        config.showsCursor = false
+        config.capturesAudio = false
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     /// Vision 离线文字识别：后台线程跑请求，结果回主线程

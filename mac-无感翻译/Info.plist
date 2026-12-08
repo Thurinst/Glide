@@ -13,5 +13,6 @@
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppleEventsUsageDescription</key><string>无感翻译需要读取当前 App 的选中文本以提供翻译。</string>
+	<key>NSScreenCaptureUsageDescription</key><string>无感翻译需要截取你框选的屏幕区域来识别文字并翻译。</string>
 </dict>
 </plist>
