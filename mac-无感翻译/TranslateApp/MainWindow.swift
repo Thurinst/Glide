@@ -137,7 +137,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
         let historyStack = NSStackView(views: [historyTitleRow, searchField, tableScroll, historyButtons])
         historyStack.orientation = .vertical
-        historyStack.alignment = .fill
+        historyStack.alignment = .leading
         historyStack.spacing = 8
         historyStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -273,7 +273,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
         let mainStack = NSStackView(views: [langRow, polishHintLabel, inputScroll, outputScroll, alternatesLabel, actionRow, statusLabel])
         mainStack.orientation = .vertical
-        mainStack.alignment = .fill
+        mainStack.alignment = .leading
         mainStack.spacing = 8
         mainStack.translatesAutoresizingMaskIntoConstraints = false
         mainStack.setCustomSpacing(2, after: langRow)
