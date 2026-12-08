@@ -72,7 +72,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let copyHistoryButton = NSButton(title: "复制", target: self, action: #selector(copySelectedHistory))
         copyHistoryButton.bezelStyle = .rounded
         copyHistoryButton.controlSize = .small
-        let historyButtons = NSStackView(views: [favButton, delButton, speakHistoryButton, copyHistoryButton, csvButton, ankiButton])
+        let clearHistoryButton = NSButton(title: "清空", target: self, action: #selector(clearHistory))
+        clearHistoryButton.bezelStyle = .rounded
+        clearHistoryButton.controlSize = .small
+        let historyButtons = NSStackView(views: [favButton, delButton, speakHistoryButton, copyHistoryButton, clearHistoryButton, csvButton, ankiButton])
         historyButtons.orientation = .horizontal
         historyButtons.spacing = 6
         historyButtons.translatesAutoresizingMaskIntoConstraints = false
@@ -386,6 +389,21 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         guard row >= 0, row < filtered.count else { return }
         HistoryStore.shared.delete(id: filtered[row].id)
         reloadHistory()
+    }
+
+    /// 清空全部历史记录（收藏的生词保留）；先弹确认框，点“清空”才执行
+    @objc private func clearHistory() {
+        guard !HistoryStore.shared.records.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = "清空历史记录？"
+        alert.informativeText = "将删除全部历史记录，此操作不可恢复。收藏的生词会保留。"
+        alert.addButton(withTitle: "清空")
+        alert.addButton(withTitle: "取消")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        HistoryStore.shared.clearKeepingFavorites()
+        reloadHistory()
+        statusLabel.stringValue = "已清空历史记录（收藏的生词已保留）"
     }
 
     /// 朗读当前选中的历史记录的译文；没有选中时什么都不做

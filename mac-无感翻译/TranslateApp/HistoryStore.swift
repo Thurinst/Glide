@@ -101,6 +101,12 @@ final class HistoryStore {
         save()
     }
 
+    /// 清空历史但保留收藏的生词（生词本不受影响）
+    func clearKeepingFavorites() {
+        records.removeAll { !$0.favorite }
+        save()
+    }
+
     func favorites() -> [HistoryRecord] {
         records.filter { $0.favorite }
     }
