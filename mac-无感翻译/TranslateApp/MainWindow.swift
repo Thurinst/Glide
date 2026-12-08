@@ -146,9 +146,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         translateButton.keyEquivalent = "\r"
         let copyButton = NSButton(title: "复制译文", target: self, action: #selector(copyOutput))
         copyButton.bezelStyle = .rounded
-        let speakButton = NSButton(title: "朗读", target: self, action: #selector(speakOutput))
+        let speakSourceButton = NSButton(title: "朗读原文", target: self, action: #selector(speakSource))
+        speakSourceButton.bezelStyle = .rounded
+        let speakButton = NSButton(title: "朗读译文", target: self, action: #selector(speakOutput))
         speakButton.bezelStyle = .rounded
-        let actionRow = NSStackView(views: [translateButton, copyButton, speakButton])
+        let actionRow = NSStackView(views: [translateButton, copyButton, speakSourceButton, speakButton])
         actionRow.orientation = .horizontal
         actionRow.alignment = .centerY
         actionRow.spacing = 8
@@ -301,6 +303,24 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         synthesizer.speak(utter)
     }
 
+    /// 朗读原文输入框里的文字；源语言是自动检测时按内容是否含中文判断发音
+    @objc private func speakSource() {
+        guard !inputView.string.isEmpty else { return }
+        synthesizer.stopSpeaking(at: .immediate)
+        let utter = AVSpeechUtterance(string: inputView.string)
+        let lang: String
+        switch selectedSource() {
+        case "en": lang = "en-US"
+        case "zh": lang = "zh-CN"
+        default:
+            let hasChinese = inputView.string.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+            lang = hasChinese ? "zh-CN" : "en-US"
+        }
+        utter.voice = AVSpeechSynthesisVoice(language: lang)
+        utter.rate = 0.5
+        synthesizer.speak(utter)
+    }
+
     /// 供 AppDelegate 调用：从外部打开主窗口并填入待翻译文本
     func openWithText(_ text: String) {
         showWindow(nil)
@@ -364,8 +384,24 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let row = historyTable.selectedRow
         guard row >= 0, row < filtered.count else { return }
         let record = filtered[row]
+        // 点一条历史记录，把原文和译文载入右侧工作台，原文和译文都能朗读
         inputView.string = record.source
         outputView.string = record.translation
+        alternatesLabel.stringValue = ""
+        if record.sourceLang == "zh" {
+            sourcePopup.selectItem(at: 1)
+        } else if record.sourceLang == "en" {
+            sourcePopup.selectItem(at: 2)
+        } else {
+            sourcePopup.selectItem(at: 0)
+        }
+        if record.targetLang == "en" {
+            targetPopup.selectItem(at: 1)
+        } else if record.targetLang == "zh" {
+            targetPopup.selectItem(at: 0)
+        }
+        TranslateSettings.shared.fixedSource = selectedSource()
+        updatePolishHint()
         if record.languageLabel.isEmpty {
             statusLabel.stringValue = "来自历史记录（\(record.engine)）"
         } else {
