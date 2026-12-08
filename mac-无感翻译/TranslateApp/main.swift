@@ -210,7 +210,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if Task.isCancelled { return }
                     await MainActor.run {
                         self.popup.showResult(polished, engineName: "AI 润色")
-                        HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色")
+                        if TranslateSettings.shared.recordSelectionHistory {
+                            HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
+                        }
                         self.lastTranslatedResult = polished
                         if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target) }
                     }
@@ -231,7 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch primary.result {
                 case .success(let translated):
                     self.popup.showResult(translated, engineName: primary.engine.displayName)
-                    HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName)
+                    if TranslateSettings.shared.recordSelectionHistory {
+                        HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName, sourceLang: detected, targetLang: normalizedTarget)
+                    }
                     self.lastTranslatedResult = translated
                     let alternates: [(title: String, text: String)] = results.filter { $0.engine != primary.engine }.compactMap { item in
                         if case .success(let value) = item.result { return (item.engine.displayName, value) }

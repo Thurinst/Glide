@@ -61,6 +61,7 @@ final class SettingsWindowController: NSWindowController {
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let autoCheck = NSButton(checkboxWithTitle: "划词后自动翻译（鼠标松开即弹）", target: nil, action: nil)
     private let popButtonCheck = NSButton(checkboxWithTitle: "划词后先显示小「译」图标，点一下才翻译", target: nil, action: nil)
+    private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
     private let clipboardWatchCheck = NSButton(checkboxWithTitle: "剪贴板监听：复制文字后自动翻译出悬浮窗", target: nil, action: nil)
     private let autoSpeakCheck = NSButton(checkboxWithTitle: "翻译完成后自动朗读译文", target: nil, action: nil)
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
@@ -150,7 +151,7 @@ final class SettingsWindowController: NSWindowController {
         guard let content = window?.contentView else { return }
 
         // ---- 通用 ----
-        for check in [launchCheck, autoCheck, popButtonCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
+        for check in [launchCheck, autoCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
             check.target = self
             check.action = #selector(saveAll)
         }
@@ -159,6 +160,7 @@ final class SettingsWindowController: NSWindowController {
             launchCheck,
             autoCheck,
             popButtonCheck,
+            recordHistoryCheck,
             clipboardWatchCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,
@@ -269,6 +271,7 @@ final class SettingsWindowController: NSWindowController {
         launchCheck.state = s.launchAtLogin ? .on : .off
         autoCheck.state = s.autoTranslateOnSelect ? .on : .off
         popButtonCheck.state = s.showPopButton ? .on : .off
+        recordHistoryCheck.state = s.recordSelectionHistory ? .on : .off
         clipboardWatchCheck.state = s.clipboardWatch ? .on : .off
         autoSpeakCheck.state = s.autoSpeak ? .on : .off
         showOriginalCheck.state = s.showOriginal ? .on : .off
@@ -307,6 +310,7 @@ final class SettingsWindowController: NSWindowController {
         s.launchAtLogin = launchCheck.state == .on
         s.autoTranslateOnSelect = autoCheck.state == .on
         s.showPopButton = popButtonCheck.state == .on
+        s.recordSelectionHistory = recordHistoryCheck.state == .on
         s.clipboardWatch = clipboardWatchCheck.state == .on
         s.autoSpeak = autoSpeakCheck.state == .on
         s.showOriginal = showOriginalCheck.state == .on

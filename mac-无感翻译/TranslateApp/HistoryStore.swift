@@ -8,14 +8,41 @@ struct HistoryRecord: Codable, Identifiable {
     var engine: String
     var date: Date
     var favorite: Bool
+    var sourceLang: String
+    var targetLang: String
 
-    init(source: String, translation: String, engine: String) {
+    init(source: String, translation: String, engine: String, sourceLang: String = "", targetLang: String = "") {
         self.id = UUID()
         self.source = source
         self.translation = translation
         self.engine = engine
         self.date = Date()
         self.favorite = false
+        self.sourceLang = sourceLang
+        self.targetLang = targetLang
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, source, translation, engine, date, favorite, sourceLang, targetLang
+    }
+
+    /// 旧 history.json 里没有 sourceLang / targetLang 字段时，解码不崩，默认为 ""
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        source = try c.decode(String.self, forKey: .source)
+        translation = try c.decode(String.self, forKey: .translation)
+        engine = try c.decode(String.self, forKey: .engine)
+        date = try c.decode(Date.self, forKey: .date)
+        favorite = try c.decode(Bool.self, forKey: .favorite)
+        sourceLang = try c.decodeIfPresent(String.self, forKey: .sourceLang) ?? ""
+        targetLang = try c.decodeIfPresent(String.self, forKey: .targetLang) ?? ""
+    }
+
+    /// 显示用，如 "en → zh"；旧记录语言缺失时返回 ""
+    var languageLabel: String {
+        guard !sourceLang.isEmpty, !targetLang.isEmpty else { return "" }
+        return "\(sourceLang) → \(targetLang)"
     }
 }
 
@@ -47,11 +74,11 @@ final class HistoryStore {
     }
 
     /// 新记录插到最前面；相同原文去重（删旧的再插）
-    func add(source: String, translation: String, engine: String) {
+    func add(source: String, translation: String, engine: String, sourceLang: String = "", targetLang: String = "") {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !translation.isEmpty else { return }
         records.removeAll { $0.source == trimmed }
-        records.insert(HistoryRecord(source: trimmed, translation: translation, engine: engine), at: 0)
+        records.insert(HistoryRecord(source: trimmed, translation: translation, engine: engine, sourceLang: sourceLang, targetLang: targetLang), at: 0)
         if records.count > HistoryStore.maxRecords {
             records = Array(records.prefix(HistoryStore.maxRecords))
         }
@@ -97,12 +124,14 @@ final class HistoryStore {
     }
 
     func exportCSV() -> String {
-        var lines = ["原文,译文,引擎,时间,收藏"]
+        var lines = ["原文,译文,源语言,目标语言,引擎,时间,收藏"]
         let fmt = ISO8601DateFormatter()
         for r in records {
             lines.append([
                 csvEscape(r.source),
                 csvEscape(r.translation),
+                csvEscape(r.sourceLang),
+                csvEscape(r.targetLang),
                 csvEscape(r.engine),
                 fmt.string(from: r.date),
                 r.favorite ? "是" : "否",

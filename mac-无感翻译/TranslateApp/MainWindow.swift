@@ -46,7 +46,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
         historyTable.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HistoryColumn")))
         historyTable.headerView = nil
-        historyTable.rowHeight = 34
+        historyTable.rowHeight = 46
         historyTable.delegate = self
         historyTable.dataSource = self
         let tableScroll = NSScrollView()
@@ -66,7 +66,13 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let ankiButton = NSButton(title: "导出 Anki", target: self, action: #selector(exportAnki))
         ankiButton.bezelStyle = .rounded
         ankiButton.controlSize = .small
-        let historyButtons = NSStackView(views: [favButton, delButton, csvButton, ankiButton])
+        let speakHistoryButton = NSButton(title: "朗读", target: self, action: #selector(speakSelectedHistory))
+        speakHistoryButton.bezelStyle = .rounded
+        speakHistoryButton.controlSize = .small
+        let copyHistoryButton = NSButton(title: "复制", target: self, action: #selector(copySelectedHistory))
+        copyHistoryButton.bezelStyle = .rounded
+        copyHistoryButton.controlSize = .small
+        let historyButtons = NSStackView(views: [favButton, delButton, speakHistoryButton, copyHistoryButton, csvButton, ankiButton])
         historyButtons.orientation = .horizontal
         historyButtons.spacing = 6
         historyButtons.translatesAutoresizingMaskIntoConstraints = false
@@ -172,7 +178,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
             root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
             root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
-            historyStack.widthAnchor.constraint(equalToConstant: 240),
+            historyStack.widthAnchor.constraint(equalToConstant: 300),
             historyStack.topAnchor.constraint(equalTo: root.topAnchor),
             historyStack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
@@ -260,7 +266,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 case .success(let translated):
                     self.outputView.string = translated
                     self.statusLabel.stringValue = isPolish ? "润色完成（AI 大模型）" : "翻译完成（\(primary.engine.displayName)）"
-                    HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName)
+                    HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceLang: resolvedSource, targetLang: target)
                     self.reloadHistory()
                     let alternates = results.filter { $0.engine != primary.engine }.compactMap { item -> String? in
                         if case .success(let value) = item.result { return "\(item.engine.displayName)：\(value)" }
@@ -319,16 +325,34 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             tf.font = .systemFont(ofSize: 12)
             tf.lineBreakMode = .byTruncatingTail
             tf.translatesAutoresizingMaskIntoConstraints = false
+            let sub = NSTextField(labelWithString: "")
+            sub.font = .systemFont(ofSize: 11)
+            sub.textColor = .secondaryLabelColor
+            sub.lineBreakMode = .byTruncatingTail
+            sub.translatesAutoresizingMaskIntoConstraints = false
+            sub.identifier = NSUserInterfaceItemIdentifier("HistorySubtitle")
             cell?.addSubview(tf)
+            cell?.addSubview(sub)
             cell?.textField = tf
             NSLayoutConstraint.activate([
                 tf.leadingAnchor.constraint(equalTo: cell!.leadingAnchor, constant: 4),
                 tf.trailingAnchor.constraint(equalTo: cell!.trailingAnchor, constant: -4),
-                tf.centerYAnchor.constraint(equalTo: cell!.centerYAnchor),
+                tf.topAnchor.constraint(equalTo: cell!.topAnchor, constant: 5),
+                sub.leadingAnchor.constraint(equalTo: cell!.leadingAnchor, constant: 4),
+                sub.trailingAnchor.constraint(equalTo: cell!.trailingAnchor, constant: -4),
+                sub.topAnchor.constraint(equalTo: tf.bottomAnchor, constant: 3),
+                sub.bottomAnchor.constraint(lessThanOrEqualTo: cell!.bottomAnchor, constant: -5),
             ])
         }
         let record = filtered[row]
         cell?.textField?.stringValue = (record.favorite ? "★ " : "") + record.source.replacingOccurrences(of: "\n", with: " ")
+        let preview = record.translation.replacingOccurrences(of: "\n", with: " ")
+        var parts: [String] = [preview]
+        if !record.languageLabel.isEmpty { parts.append(record.languageLabel) }
+        parts.append(record.engine)
+        if let sub = cell?.subviews.first(where: { $0.identifier?.rawValue == "HistorySubtitle" }) as? NSTextField {
+            sub.stringValue = parts.joined(separator: " · ")
+        }
         cell?.toolTip = record.source
         return cell
     }
@@ -339,7 +363,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let record = filtered[row]
         inputView.string = record.source
         outputView.string = record.translation
-        statusLabel.stringValue = "来自历史记录（\(record.engine)）"
+        if record.languageLabel.isEmpty {
+            statusLabel.stringValue = "来自历史记录（\(record.engine)）"
+        } else {
+            statusLabel.stringValue = "来自历史记录（\(record.languageLabel)，\(record.engine)）"
+        }
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -358,6 +386,40 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         guard row >= 0, row < filtered.count else { return }
         HistoryStore.shared.delete(id: filtered[row].id)
         reloadHistory()
+    }
+
+    /// 朗读当前选中的历史记录的译文；没有选中时什么都不做
+    @objc private func speakSelectedHistory() {
+        let row = historyTable.selectedRow
+        guard row >= 0, row < filtered.count else { return }
+        let record = filtered[row]
+        guard !record.translation.isEmpty else { return }
+        synthesizer.stopSpeaking(at: .immediate)
+        let utter = AVSpeechUtterance(string: record.translation)
+        let lang: String
+        if record.targetLang == "en" {
+            lang = "en-US"
+        } else if record.targetLang == "zh" {
+            lang = "zh-CN"
+        } else {
+            // 旧记录没有语言字段：按译文是否含中文判断
+            let hasChinese = record.translation.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+            lang = hasChinese ? "zh-CN" : "en-US"
+        }
+        utter.voice = AVSpeechSynthesisVoice(language: lang)
+        utter.rate = 0.5
+        synthesizer.speak(utter)
+    }
+
+    /// 复制当前选中的历史记录的译文；没有选中时什么都不做
+    @objc private func copySelectedHistory() {
+        let row = historyTable.selectedRow
+        guard row >= 0, row < filtered.count else { return }
+        let record = filtered[row]
+        guard !record.translation.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(record.translation, forType: .string)
+        statusLabel.stringValue = "已复制译文"
     }
 
     // MARK: 导出

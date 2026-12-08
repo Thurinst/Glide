@@ -98,6 +98,11 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "showPopButton") as? Bool ?? true }
         set { d.set(newValue, forKey: "showPopButton") }
     }
+    /// 记录划词历史：每次划词翻译都保存到历史记录（默认开，可在设置里关）
+    var recordSelectionHistory: Bool {
+        get { d.object(forKey: "recordSelectionHistory") as? Bool ?? true }
+        set { d.set(newValue, forKey: "recordSelectionHistory") }
+    }
     /// 主窗口源语言：auto / zh / en
     var fixedSource: String {
         get { d.string(forKey: "fixedSource") ?? "auto" }
