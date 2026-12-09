@@ -84,6 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         startClipboardWatcher()
 
+        // 更新后启动：权限若丢了，弹一次友好提示（已有权限不打扰）
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            AppUpdater.shared.checkPermissionAfterUpdateIfNeeded()
+        }
+
         // 首次启动提醒开辅助功能权限（只弹一次）
         if !UserDefaults.standard.bool(forKey: "permissionPrompted") {
             UserDefaults.standard.set(true, forKey: "permissionPrompted")
@@ -157,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let silentItem = NSMenuItem(title: "静默 OCR  ⌥⇧S", action: #selector(silentOCRTranslate), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         let permItem = NSMenuItem(title: "检查辅助功能权限…", action: #selector(checkPermission), keyEquivalent: "")
+        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
         let quitItem = NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quitItem.target = NSApp
         menu.addItem(openItem)
@@ -166,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(settingsItem)
         menu.addItem(permItem)
+        menu.addItem(updateItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
         for item in menu.items where item !== quitItem { item.target = self }
@@ -194,6 +201,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.messageText = ok ? "辅助功能权限已开启 ✓" : "请在 系统设置 → 隐私与安全性 → 辅助功能 里勾选本 App"
         alert.runModal()
     }
+
+    @objc private func checkForUpdates() { AppUpdater.shared.checkForUpdates() }
 
     // MARK: 翻译编排
 

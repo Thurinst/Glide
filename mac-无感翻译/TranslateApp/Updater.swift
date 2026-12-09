@@ -1,0 +1,421 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+/// 应用内自动更新：查 GitHub 最新 Release → 下载 .dmg → 挂载 → 生成安装脚本 → 退出并由脚本完成替换。
+/// 全程不需要用户手动下载 dmg、拖进应用程序、跑 xattr、重授权限（xattr 由安装脚本自动跑）。
+/// 只做 Mac 版；公开仓库，无需鉴权。
+final class AppUpdater: NSObject {
+    static let shared = AppUpdater()
+
+    // MARK: 常量
+
+    private let repoLatestURL = URL(string: "https://api.github.com/repos/Thurinst/Glide/releases/latest")!
+    private let dmgPrefix = "Glide-mac-"
+    private let dmgSuffix = ".dmg"
+    private let appName = "无感翻译.app"
+    private let logPath = "/tmp/glide-update.log"
+
+    // MARK: 状态
+
+    private var checking = false
+    private var downloadSession: URLSession?
+    private var downloadTask: URLSessionDownloadTask?
+    private var pendingVersion = ""
+    private var progressPanel: NSPanel?
+    private var progressBar: NSProgressIndicator?
+    private var progressLabel: NSTextField?
+
+    private override init() { super.init() }
+
+    // MARK: 版本
+
+    func currentVersion() -> String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+
+    /// 版本号按段比较，如 2.1.3 > 2.1.2
+    static func compareVersion(_ a: String, _ b: String) -> ComparisonResult {
+        let pa = a.split(separator: ".").compactMap { Int($0) }
+        let pb = b.split(separator: ".").compactMap { Int($0) }
+        for i in 0..<max(pa.count, pb.count) {
+            let x = i < pa.count ? pa[i] : 0
+            let y = i < pb.count ? pb[i] : 0
+            if x < y { return .orderedAscending }
+            if x > y { return .orderedDescending }
+        }
+        return .orderedSame
+    }
+
+    /// 从 .dmg 文件名解析 Mac 版本号：Glide-mac-2.1.2.dmg → 2.1.2
+    static func version(fromDMGName name: String) -> String? {
+        guard name.hasPrefix("Glide-mac-"), name.hasSuffix(".dmg") else { return nil }
+        let v = name.dropFirst("Glide-mac-".count).dropLast(".dmg".count)
+        return v.isEmpty ? nil : String(v)
+    }
+
+    // MARK: 检查更新（入口：菜单栏 / 设置「关于」页调用）
+
+    func checkForUpdates() {
+        if downloadTask != nil {
+            showAlert(title: "正在下载更新", message: "新版本正在下载中，请稍候。")
+            return
+        }
+        guard !checking else { return }
+        checking = true
+        var req = URLRequest(url: repoLatestURL)
+        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
+            guard let self = self else { return }
+            DispatchQueue.main.async { self.checking = false }
+            if let error = error {
+                self.showAlert(title: "检查更新失败", message: "网络错误：\(error.localizedDescription)")
+                return
+            }
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, let data = data else {
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+                self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(code)），请稍后再试。")
+                return
+            }
+            do {
+                let release = try JSONDecoder().decode(ReleaseInfo.self, from: data)
+                self.handleRelease(release)
+            } catch {
+                self.showAlert(title: "检查更新失败", message: "解析 GitHub 返回失败：\(error.localizedDescription)")
+            }
+        }.resume()
+    }
+
+    private func handleRelease(_ release: ReleaseInfo) {
+        DispatchQueue.main.async {
+            guard let asset = release.assets.first(where: { $0.name.hasPrefix(self.dmgPrefix) && $0.name.hasSuffix(self.dmgSuffix) }),
+                  let newVersion = Self.version(fromDMGName: asset.name) else {
+                self.showAlert(title: "检查更新失败", message: "最新 Release 里没有找到 Mac 安装包。")
+                return
+            }
+            let current = self.currentVersion()
+            if Self.compareVersion(newVersion, current) != .orderedDescending {
+                self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。")
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "发现新版本 \(newVersion)"
+            alert.informativeText = "当前版本 \(current)，最新版本 \(newVersion)（\(release.tagName)）。点「更新」自动下载并安装，安装完成后自动重启。"
+            alert.addButton(withTitle: "更新")
+            alert.addButton(withTitle: "取消")
+            let resp = alert.runModal()
+            if resp == .alertFirstButtonReturn {
+                self.startDownload(url: asset.browserDownloadURL, version: newVersion)
+            }
+        }
+    }
+
+    // MARK: 下载
+
+    private func startDownload(url: URL, version: String) {
+        pendingVersion = version
+        showProgressPanel(version: version)
+        let config = URLSessionConfiguration.default
+        let session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
+        downloadSession = session
+        downloadTask = session.downloadTask(with: url)
+        downloadTask?.resume()
+    }
+
+    private func formatBytes(_ bytes: Int64) -> String {
+        if bytes >= 1024 * 1024 {
+            return String(format: "%.1f MB", Double(bytes) / 1024.0 / 1024.0)
+        } else if bytes >= 1024 {
+            return String(format: "%.0f KB", Double(bytes) / 1024.0)
+        } else {
+            return "\(bytes) B"
+        }
+    }
+
+    // MARK: 进度面板
+
+    private func showProgressPanel(version: String) {
+        closeProgressPanel()
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 120),
+                            styleMask: [.titled, .closable],
+                            backing: .buffered, defer: false)
+        panel.title = "正在更新无感翻译"
+        panel.center()
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+
+        let label = NSTextField(labelWithString: "正在下载新版本 \(version)… 0%")
+        label.font = .systemFont(ofSize: 13)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        let bar = NSProgressIndicator()
+        bar.isIndeterminate = false
+        bar.minValue = 0
+        bar.maxValue = 100
+        bar.doubleValue = 0
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [label, bar])
+        stack.orientation = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        panel.contentView?.addSubview(stack)
+        if let content = panel.contentView {
+            NSLayoutConstraint.activate([
+                stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+                stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+                stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+                stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+            ])
+        }
+        progressPanel = panel
+        progressBar = bar
+        progressLabel = label
+        panel.orderFrontRegardless()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func closeProgressPanel() {
+        progressPanel?.orderOut(nil)
+        progressPanel = nil
+        progressBar = nil
+        progressLabel = nil
+    }
+
+    // MARK: 挂载与安装
+
+    /// 用 hdiutil 挂载 .dmg，返回挂载点；失败抛错
+    private func mountDMG(at dmgURL: URL) throws -> URL {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = ["attach", dmgURL.path, "-nobrowse", "-readonly", "-plist"]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+            let errMsg = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw UpdaterError.mountFailed(errMsg.isEmpty ? "hdiutil 退出码 \(process.terminationStatus)" : errMsg)
+        }
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let entities = plist["system-entities"] as? [[String: Any]] else {
+            throw UpdaterError.mountFailed("无法解析挂载信息")
+        }
+        for entity in entities {
+            if let mountPoint = entity["mount-point"] as? String, !mountPoint.isEmpty {
+                return URL(fileURLWithPath: mountPoint)
+            }
+        }
+        throw UpdaterError.mountFailed("未找到挂载点")
+    }
+
+    private func detachDMG(at mountPoint: URL) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
+        process.arguments = ["detach", mountPoint.path]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+        process.waitUntilExit()
+    }
+
+    /// 下载完成后在后台线程做挂载与安装（hdiutil 会短暂阻塞，不占主线程）
+    private func install(dmgURL: URL, version: String) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+            let mountPoint: URL
+            do {
+                mountPoint = try self.mountDMG(at: dmgURL)
+            } catch {
+                self.showAlert(title: "更新失败", message: "挂载安装包失败：\(error.localizedDescription)")
+                return
+            }
+            let newApp = mountPoint.appendingPathComponent(self.appName)
+            guard FileManager.default.fileExists(atPath: newApp.path) else {
+                self.detachDMG(at: mountPoint)
+                self.showAlert(title: "更新失败", message: "安装包里没有找到新版 App，请稍后再试。")
+                return
+            }
+            let scriptURL: URL
+            do {
+                scriptURL = try self.writeInstallScript(mountPoint: mountPoint, dmgURL: dmgURL)
+            } catch {
+                self.detachDMG(at: mountPoint)
+                self.showAlert(title: "更新失败", message: "生成安装脚本失败：\(error.localizedDescription)")
+                return
+            }
+            self.launchInstallScript(scriptURL)
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
+    /// 生成安装脚本：等旧 App 退出 → 先把新 App 拷到临时位置并校验 → 校验通过才删旧的并换上新的
+    /// → 去隔离 → 卸载 dmg → 启动新 App。顺序不能错：新 App 没就绪绝不删旧的。
+    private func writeInstallScript(mountPoint: URL, dmgURL: URL) throws -> URL {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let script = """
+        #!/bin/bash
+        # 无感翻译自动更新安装脚本（由 App 自动生成）
+        exec >>\(logPath) 2>&1
+        echo "=== 更新开始 $(date) ==="
+        APP_PID=\(pid)
+        MOUNT_POINT="\(mountPoint.path)"
+        DMG_PATH="\(dmgURL.path)"
+        for i in $(seq 1 100); do
+          if ! kill -0 "$APP_PID" 2>/dev/null; then break; fi
+          sleep 0.1
+        done
+        sleep 0.5
+        if kill -0 "$APP_PID" 2>/dev/null; then
+          kill "$APP_PID" 2>/dev/null
+          sleep 1
+        fi
+        if [ ! -d "$MOUNT_POINT/无感翻译.app" ]; then
+          echo "挂载点里没有新 App，取消更新"
+          hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1
+          exit 1
+        fi
+        rm -rf "/Applications/无感翻译.new.app"
+        cp -R "$MOUNT_POINT/无感翻译.app" "/Applications/无感翻译.new.app"
+        if [ ! -x "/Applications/无感翻译.new.app/Contents/MacOS/无感翻译" ]; then
+          echo "新 App 校验失败，保留旧版"
+          rm -rf "/Applications/无感翻译.new.app"
+          hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1
+          exit 1
+        fi
+        xattr -cr "/Applications/无感翻译.new.app"
+        rm -rf "/Applications/无感翻译.app"
+        mv "/Applications/无感翻译.new.app" "/Applications/无感翻译.app"
+        hdiutil detach "$MOUNT_POINT" >/dev/null 2>&1
+        rm -f "$DMG_PATH"
+        open "/Applications/无感翻译.app"
+        echo "=== 更新完成 ==="
+        """
+        let scriptURL = FileManager.default.temporaryDirectory.appendingPathComponent("glide-update-\(pid).sh")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        return scriptURL
+    }
+
+    /// 用 nohup 以 detached 方式启动安装脚本，App 退出后脚本继续跑
+    private func launchInstallScript(_ scriptURL: URL) {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
+        task.arguments = ["/bin/bash", scriptURL.path]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        do {
+            try task.run()
+        } catch {
+            showAlert(title: "更新失败", message: "启动安装脚本失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: 更新后权限检查
+
+    /// 更新后启动时检查权限：只在权限确实缺失、且本版本还没提示过时弹一次友好提示。
+    /// 已有权限时不打扰；首次启动走原有的系统授权提示，这里不重复弹。
+    func checkPermissionAfterUpdateIfNeeded() {
+        guard UserDefaults.standard.bool(forKey: "permissionPrompted") else { return }
+        guard !AXIsProcessTrusted() else { return }
+        let version = currentVersion()
+        let key = "updatePermissionPrompted_\(version)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "需要重新授权才能划词翻译"
+            alert.informativeText = "更新后 macOS 可能收回了跨 App 读选区的权限。请到「系统设置 → 隐私与安全性 → 系统与应用保护覆盖」，点 + 添加「无感翻译」，选择「覆盖系统保护」，设为「始终允许」，然后重启 App。"
+            alert.addButton(withTitle: "知道了")
+            alert.addButton(withTitle: "打开系统设置")
+            let resp = alert.runModal()
+            if resp == .alertSecondButtonReturn {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+    }
+
+    // MARK: 通用提示（任意线程可调，内部切回主线程）
+
+    private func showAlert(title: String, message: String) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = message
+            alert.addButton(withTitle: "知道了")
+            alert.runModal()
+        }
+    }
+}
+
+// MARK: - GitHub Release 解析
+
+private struct ReleaseInfo: Decodable {
+    let tagName: String
+    let assets: [ReleaseAsset]
+    enum CodingKeys: String, CodingKey {
+        case tagName = "tag_name"
+        case assets
+    }
+}
+
+private struct ReleaseAsset: Decodable {
+    let name: String
+    let browserDownloadURL: URL
+    enum CodingKeys: String, CodingKey {
+        case name
+        case browserDownloadURL = "browser_download_url"
+    }
+}
+
+private enum UpdaterError: LocalizedError {
+    case mountFailed(String)
+    var errorDescription: String? {
+        switch self {
+        case .mountFailed(let msg): return "挂载失败：\(msg)"
+        }
+    }
+}
+
+// MARK: - URLSessionDownloadDelegate
+
+extension AppUpdater: URLSessionDownloadDelegate {
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        progressBar?.doubleValue = fraction * 100
+        progressLabel?.stringValue = "正在下载新版本 \(pendingVersion)… \(Int(fraction * 100))%（\(formatBytes(totalBytesWritten)) / \(formatBytes(totalBytesExpectedToWrite))）"
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Glide-mac-\(pendingVersion).dmg")
+        try? FileManager.default.removeItem(at: tmp)
+        do {
+            try FileManager.default.moveItem(at: location, to: tmp)
+        } catch {
+            closeProgressPanel()
+            downloadTask = nil
+            showAlert(title: "更新失败", message: "保存下载文件失败：\(error.localizedDescription)")
+            return
+        }
+        closeProgressPanel()
+        downloadTask = nil
+        install(dmgURL: tmp, version: pendingVersion)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error = error {
+            closeProgressPanel()
+            downloadTask = nil
+            showAlert(title: "下载失败", message: "下载新版本失败：\(error.localizedDescription)，请检查网络后重试。")
+        }
+        downloadSession?.invalidateAndCancel()
+        downloadSession = nil
+    }
+}

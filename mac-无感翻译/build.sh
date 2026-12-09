@@ -23,6 +23,7 @@ swiftc -O \
   TranslateApp/PopButton.swift \
   TranslateApp/ScreenshotOCR.swift \
   TranslateApp/MainWindow.swift \
+  TranslateApp/Updater.swift \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
 
 cp Info.plist "$APP/Contents/Info.plist"

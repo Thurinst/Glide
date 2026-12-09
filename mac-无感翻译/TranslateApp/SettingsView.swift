@@ -221,12 +221,15 @@ final class SettingsWindowController: NSWindowController {
         authorLabel.textColor = .secondaryLabelColor
         let permBtn = NSButton(title: "检查辅助功能权限…", target: self, action: #selector(checkPermission))
         permBtn.bezelStyle = .rounded
+        let updateBtn = NSButton(title: "检查更新…", target: self, action: #selector(checkForUpdates))
+        updateBtn.bezelStyle = .rounded
         let aboutTab = tabView(label: "关于", views: [
             sectionHeader("关于"),
             versionLabel,
             authorLabel,
             hint("菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，历史记录与生词本一键导出 Anki。"),
             permBtn,
+            updateBtn,
         ])
 
         let tabView = NSTabView()
@@ -298,6 +301,8 @@ final class SettingsWindowController: NSWindowController {
         alert.messageText = ok ? "辅助功能权限已开启 ✓" : "请在 系统设置 → 隐私与安全性 → 辅助功能 里勾选本 App"
         alert.runModal()
     }
+
+    @objc private func checkForUpdates() { AppUpdater.shared.checkForUpdates() }
 
     @objc private func saveAll() {
         let s = TranslateSettings.shared
