@@ -181,6 +181,9 @@ final class PopupWindow: NSPanel {
     }
     @objc private func closePopup() { orderOut(nil) }
 
+    /// 对外隐藏：右键出菜单、切换 App 等场景调用
+    func hide() { orderOut(nil) }
+
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
 
     func show(original: String, near mouse: NSPoint) {

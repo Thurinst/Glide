@@ -60,9 +60,9 @@ final class SettingsWindowController: NSWindowController {
     // MARK: 通用
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let autoCheck = NSButton(checkboxWithTitle: "划词后自动翻译（鼠标松开即弹）", target: nil, action: nil)
-    private let popButtonCheck = NSButton(checkboxWithTitle: "划词后先显示小「译」图标，点一下才翻译", target: nil, action: nil)
+    private let popButtonCheck = NSButton(checkboxWithTitle: "点击「译」图标才翻译：划词后只显示小「译」图标，点一下才翻译（关掉则划词自动弹翻译）", target: nil, action: nil)
     private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
-    private let clipboardWatchCheck = NSButton(checkboxWithTitle: "剪贴板监听：复制文字后自动翻译出悬浮窗", target: nil, action: nil)
+    private let clipboardWatchCheck = NSButton(checkboxWithTitle: "复制翻译：复制文字后自动翻译出悬浮窗（关掉则复制不翻译）", target: nil, action: nil)
     private let autoSpeakCheck = NSButton(checkboxWithTitle: "翻译完成后自动朗读译文", target: nil, action: nil)
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
     private let clipboardCheck = NSButton(checkboxWithTitle: "辅助功能读不到时，用 Cmd+C 兜底（推荐开）", target: nil, action: nil)

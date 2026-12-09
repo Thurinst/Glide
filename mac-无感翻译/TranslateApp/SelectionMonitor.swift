@@ -3,13 +3,21 @@ import ApplicationServices
 
 /// 监听划词：鼠标松开后 0.15s 读当前 App 的选中文本。
 /// 优先走 Accessibility（不碰剪贴板），拿不到时再用 Cmd+C 兜底。
+/// 防误触：只有拖拽选词（鼠标按下后移动过）才走 Cmd+C 兜底；单纯点一下（点文件名、点空白处）只读 AX，
+/// 避免把文件名、文件路径或别处残留的选中文字当成划词翻译。
 final class SelectionMonitor {
     var onSelectedText: ((String, NSPoint) -> Void)?
     private var mouseMonitor: Any?
+    private var mouseDownMonitor: Any?
+    private var mouseDownPoint: NSPoint = .zero
     private var lastText = ""
     private var lastTime: Date = .distantPast
 
     func start() {
+        // 记下每次鼠标按下的位置，用来判断松开时是不是一次拖拽选词
+        mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
+            self?.mouseDownPoint = NSEvent.mouseLocation
+        }
         // 全局鼠标松开监听（需要辅助功能权限，否则拿不到选中文本）
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             self?.handleMouseUp()
@@ -25,7 +33,9 @@ final class SelectionMonitor {
 
     func stop() {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
+        if let m = mouseDownMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
+        mouseDownMonitor = nil
     }
 
     private func handleMouseUp() {
@@ -33,8 +43,13 @@ final class SelectionMonitor {
         // 防抖：300ms 内重复触发只算一次
         if Date().timeIntervalSince(lastTime) < 0.3 { return }
         lastTime = Date()
+        // 拖拽选词：按下后移动超过 5pt 才算拖拽；单纯点一下不走 Cmd+C 兜底
+        let up = NSEvent.mouseLocation
+        let dx = up.x - mouseDownPoint.x
+        let dy = up.y - mouseDownPoint.y
+        let dragged = (dx * dx + dy * dy) >= 25
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.fetchSelectedText()
+            self?.fetchSelectedText(allowClipboardFallback: dragged)
         }
     }
 
@@ -43,13 +58,13 @@ final class SelectionMonitor {
         fetchSelectedText(forceClipboardFallback: true)
     }
 
-    private func fetchSelectedText(forceClipboardFallback: Bool = false) {
+    private func fetchSelectedText(forceClipboardFallback: Bool = false, allowClipboardFallback: Bool = true) {
         let mouse = NSEvent.mouseLocation
         if let text = axSelectedText(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             deliver(text, at: mouse)
             return
         }
-        if forceClipboardFallback || shouldUseClipboardFallback() {
+        if forceClipboardFallback || (allowClipboardFallback && shouldUseClipboardFallback()) {
             clipboardFallback(at: mouse)
         }
     }
@@ -134,9 +149,42 @@ final class SelectionMonitor {
                 }
                 return
             }
+            // 文件拷贝不是文字：剪贴板里有文件 URL 说明刚才是复制了文件/点中了文件名，跳过并恢复
+            if let types = pb.types, types.contains(.fileURL) {
+                if let old = oldItems?.first {
+                    pb.clearContents()
+                    pb.setString(old, forType: .string)
+                }
+                return
+            }
+            // 像文件路径的字串也不翻译（如 /Users/xxx/xxx.png、xxx.dmg）
+            if Self.isFilePathLike(s) {
+                if let old = oldItems?.first {
+                    pb.clearContents()
+                    pb.setString(old, forType: .string)
+                }
+                return
+            }
             // 复制成功：剪贴板就留着新内容（用户刚按了复制，符合直觉），直接翻译
             self?.deliver(s, at: point)
         }
+    }
+
+    /// 像文件路径/文件名的字串：绝对路径、家目录路径、或无空格的纯文件名（带扩展名）
+    private static func isFilePathLike(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.hasPrefix("/") || t.hasPrefix("~/") { return true }
+        if !t.contains(" ") && !t.contains("\n") && t.count <= 120 {
+            let ext = (t as NSString).pathExtension.lowercased()
+            let fileExts: Set<String> = ["app", "dmg", "pkg", "zip", "rar", "7z", "tar", "gz",
+                                          "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp",
+                                          "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+                                          "mp3", "mp4", "mov", "avi", "mkv", "wav", "flac",
+                                          "txt", "md", "json", "xml", "csv", "log", "swift", "py",
+                                          "js", "ts", "html", "css", "sh", "exe", "msi", "iso"]
+            if fileExts.contains(ext) { return true }
+        }
+        return false
     }
 
     static func checkAccessibilityPermission() -> Bool {

@@ -41,6 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         monitor.start()
 
+        // 右键一出菜单就自动隐藏翻译弹窗和小「译」图标
+        NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] _ in
+            self?.popup.hide()
+            self?.popButton.hide()
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            self?.popup.hide()
+            self?.popButton.hide()
+            return event
+        }
+
         popButton.onClick = { [weak self] text in
             self?.translateText(text, at: NSEvent.mouseLocation)
         }
