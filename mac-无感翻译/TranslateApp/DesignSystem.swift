@@ -120,11 +120,12 @@ enum DesignSystem {
     }
 
     /// 次要按钮：无边框，图标 + 文字，次要色。安静，不抢主按钮的风头。
+    /// 注意：NSButton.BezelStyle 没有 .borderless，无边框靠 isBordered = false。
     static func secondaryButton(title: String, symbol: String, target: AnyObject?, action: Selector) -> NSButton {
         let button = NSButton(title: title, target: target, action: action)
         button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
         button.imagePosition = .imageLeading
-        button.bezelStyle = .borderless
+        button.isBordered = false
         button.font = secondaryButtonFont
         button.contentTintColor = secondaryText
         button.translatesAutoresizingMaskIntoConstraints = false
