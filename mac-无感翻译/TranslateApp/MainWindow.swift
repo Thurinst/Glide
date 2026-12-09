@@ -24,11 +24,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private let searchField = NSSearchField()
     private let historyCountLabel = NSTextField(labelWithString: "")
     private let inputPlaceholderLabel = PassthroughLabel(labelWithString: "输入要翻译的文字…")
+    private let outputPlaceholderLabel = PassthroughLabel(labelWithString: "输入译文，会自动翻回原文…")
     private var filtered: [HistoryRecord] = []
     private var task: Task<Void, Never>?
     private let synthesizer = AVSpeechSynthesizer()
     private var autoTranslateTimer: Timer?
+    private var reverseTranslateTimer: Timer?
     private var suppressAutoTranslate = false
+    private var suppressReverseAutoTranslate = false
 
     /// 历史记录时间格式，如 12-08 23:25
     private static let historyTimeFormatter: DateFormatter = {
@@ -49,10 +52,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         reloadHistory()
         updatePolishHint()
         updateInputPlaceholder()
+        updateOutputPlaceholder()
     }
 
     deinit {
         autoTranslateTimer?.invalidate()
+        reverseTranslateTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -172,8 +177,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputView.allowsUndo = true
         inputView.delegate = self
         inputView.textContainerInset = NSSize(width: 8, height: 26)
-        inputView.drawsBackground = false
-        inputView.backgroundColor = .clear
+        inputView.drawsBackground = true
+        inputView.backgroundColor = .controlBackgroundColor
         let inputScroll = NSScrollView()
         inputScroll.documentView = inputView
         inputScroll.hasVerticalScroller = true
@@ -205,14 +210,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             inputPlaceholderLabel.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 13),
         ])
 
-        // 输出区：圆角边框 + 左上角“译文”小标签
+        // 输出区：圆角边框 + 左上角“译文”小标签；译文框也可以输入，会反向翻回原文
         outputView.font = .systemFont(ofSize: 14)
         outputView.isRichText = false
-        outputView.isEditable = false
+        outputView.isEditable = true
         outputView.isSelectable = true
+        outputView.delegate = self
         outputView.textContainerInset = NSSize(width: 8, height: 26)
-        outputView.drawsBackground = false
-        outputView.backgroundColor = .clear
+        outputView.drawsBackground = true
+        outputView.backgroundColor = .controlBackgroundColor
         let outputScroll = NSScrollView()
         outputScroll.documentView = outputView
         outputScroll.hasVerticalScroller = true
@@ -234,6 +240,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         NSLayoutConstraint.activate([
             outputCaption.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 8),
             outputCaption.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 12),
+        ])
+        outputPlaceholderLabel.font = .systemFont(ofSize: 14)
+        outputPlaceholderLabel.textColor = .placeholderTextColor
+        outputPlaceholderLabel.translatesAutoresizingMaskIntoConstraints = false
+        outputScroll.addSubview(outputPlaceholderLabel)
+        NSLayoutConstraint.activate([
+            outputPlaceholderLabel.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 26),
+            outputPlaceholderLabel.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 13),
         ])
 
         polishHintLabel.font = .systemFont(ofSize: 11)
@@ -383,7 +397,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 }
                 switch primary.result {
                 case .success(let translated):
-                    self.outputView.string = translated
+                    self.setOutputTextProgrammatically(translated)
                     self.statusLabel.stringValue = isPolish ? "润色完成（AI 大模型）" : "翻译完成（\(primary.engine.displayName)）"
                     HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceLang: resolvedSource, targetLang: target)
                     self.reloadHistory()
@@ -394,8 +408,46 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                     self.alternatesLabel.stringValue = alternates.joined(separator: "\n")
                     if TranslateSettings.shared.autoSpeak { self.speakOutput() }
                 case .failure(let error):
-                    self.outputView.string = ""
+                    self.setOutputTextProgrammatically("")
                     self.statusLabel.stringValue = "翻译失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    /// 反向翻译：用户在译文框里输入文字，翻回原文框（源语言方向）
+    @objc private func doReverseTranslate() {
+        let text = outputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        // 译文框的语言就是目标语言；翻回的方向是源语言；源语言是“自动检测”时按译文实测语言取反
+        let source = selectedTarget()
+        let detected = TranslationService.shared.detectLanguage(of: text)
+        let target: String
+        if selectedSource() == "auto" {
+            target = detected == "zh" ? "en" : "zh"
+        } else {
+            target = selectedSource()
+        }
+        guard source != target else { return }
+
+        statusLabel.stringValue = "正在反向翻译…"
+        task?.cancel()
+        task = Task { [weak self] in
+            guard let self = self else { return }
+            let results = await TranslationService.shared.translateAllEngines(text, source: source, target: target)
+            if Task.isCancelled { return }
+            await MainActor.run {
+                let primary = TranslationService.pickPrimary(from: results, preferred: TranslateSettings.shared.engine)
+                guard let primary = primary else {
+                    self.statusLabel.stringValue = "没有可用的翻译引擎"
+                    return
+                }
+                switch primary.result {
+                case .success(let translated):
+                    self.setInputTextProgrammatically(translated)
+                    self.statusLabel.stringValue = "反向翻译完成（\(primary.engine.displayName)）"
+                case .failure(let error):
+                    self.statusLabel.stringValue = "反向翻译失败：\(error.localizedDescription)"
                 }
             }
         }
@@ -450,7 +502,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputPlaceholderLabel.isHidden = !inputView.string.isEmpty
     }
 
-    /// 程序设置输入框文字（点历史记录 / 外部打开）时走这里：不触发自动翻译
+    /// 译文框为空时显示 placeholder，有文字时隐藏
+    private func updateOutputPlaceholder() {
+        outputPlaceholderLabel.isHidden = !outputView.string.isEmpty
+    }
+
+    /// 程序设置输入框文字（点历史记录 / 外部打开 / 反向翻译结果）时走这里：不触发正向自动翻译
     private func setInputTextProgrammatically(_ text: String) {
         suppressAutoTranslate = true
         inputView.string = text
@@ -458,6 +515,20 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         autoTranslateTimer?.invalidate()
         autoTranslateTimer = nil
         updateInputPlaceholder()
+        inputView.scrollToBeginningOfDocument(nil)
+        inputView.needsDisplay = true
+    }
+
+    /// 程序设置译文框文字（正向翻译结果 / 点历史记录）时走这里：不触发反向自动翻译
+    private func setOutputTextProgrammatically(_ text: String) {
+        suppressReverseAutoTranslate = true
+        outputView.string = text
+        suppressReverseAutoTranslate = false
+        reverseTranslateTimer?.invalidate()
+        reverseTranslateTimer = nil
+        updateOutputPlaceholder()
+        outputView.scrollToBeginningOfDocument(nil)
+        outputView.needsDisplay = true
     }
 
     /// 用户停下输入 0.8 秒后自动翻译
@@ -468,12 +539,26 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         }
     }
 
-    /// NSTextViewDelegate：只响应输入框的真实键盘输入，程序设置文字时不触发自动翻译
+    /// 用户在译文框停下输入 0.8 秒后反向翻译回原文框
+    private func scheduleReverseAutoTranslate() {
+        reverseTranslateTimer?.invalidate()
+        reverseTranslateTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
+            self?.doReverseTranslate()
+        }
+    }
+
+    /// NSTextViewDelegate：区分两个框的真实键盘输入，程序设置文字时不触发自动翻译
     func textDidChange(_ notification: Notification) {
-        guard let textView = notification.object as? NSTextView, textView === inputView else { return }
-        updateInputPlaceholder()
-        guard !suppressAutoTranslate else { return }
-        scheduleAutoTranslate()
+        guard let textView = notification.object as? NSTextView else { return }
+        if textView === inputView {
+            updateInputPlaceholder()
+            guard !suppressAutoTranslate else { return }
+            scheduleAutoTranslate()
+        } else if textView === outputView {
+            updateOutputPlaceholder()
+            guard !suppressReverseAutoTranslate else { return }
+            scheduleReverseAutoTranslate()
+        }
     }
 
     // MARK: 历史记录
@@ -558,7 +643,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             return
         }
         setInputTextProgrammatically(record.source)
-        outputView.string = record.translation
+        setOutputTextProgrammatically(record.translation)
         alternatesLabel.stringValue = ""
         if record.sourceLang == "zh" {
             sourcePopup.selectItem(at: 1)
