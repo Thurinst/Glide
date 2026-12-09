@@ -72,6 +72,8 @@ final class SelectionMonitor {
     private func deliver(_ text: String, at point: NSPoint) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t.count >= 1, t.count <= 5000 else { return }
+        // 选中的是一串网址（如 https://...、www.xxx.com、xxx.com）不翻译
+        guard !Self.isURLLike(t) else { return }
         // 同一段文本重复选中不重复弹窗
         if t == lastText { return }
         lastText = t
@@ -165,9 +167,35 @@ final class SelectionMonitor {
                 }
                 return
             }
+            // 像网址的字串也不翻译（如 https://...、www.xxx.com、xxx.com），恢复旧剪贴板
+            if Self.isURLLike(s) {
+                if let old = oldItems?.first {
+                    pb.clearContents()
+                    pb.setString(old, forType: .string)
+                }
+                return
+            }
             // 复制成功：剪贴板就留着新内容（用户刚按了复制，符合直觉），直接翻译
             self?.deliver(s, at: point)
         }
+    }
+
+    /// 像网址的字串：带协议头的完整网址、www. 开头、或裸域名（有点、有 TLD、中间无空格）
+    /// 注意：含空格的是句子不是网址；单个无点的词（如 hello）也不是网址
+    private static func isURLLike(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 500, !t.contains(" "), !t.contains("\n") else { return false }
+        let lower = t.lowercased()
+        if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("ftp://") { return true }
+        if lower.hasPrefix("www.") { return true }
+        // 裸域名：补上协议头解析 host，要求有点且最后一节是 2 位以上字母（TLD）
+        if let url = URL(string: "https://" + t), let host = url.host, host.contains(".") {
+            let parts = host.split(separator: ".")
+            if parts.count >= 2, let tld = parts.last, tld.count >= 2, tld.allSatisfy({ $0.isLetter }) {
+                return true
+            }
+        }
+        return false
     }
 
     /// 像文件路径/文件名的字串：绝对路径、家目录路径、或无空格的纯文件名（带扩展名）

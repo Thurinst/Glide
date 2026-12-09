@@ -11,7 +11,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWC: SettingsWindowController?
     private var mainWC: MainWindowController?
     private var translateTask: Task<Void, Never>?
-    private let synthesizer = AVSpeechSynthesizer()
 
     // 剪贴板监听防重：上次处理过的剪贴板内容、以及我们自己复制出去的译文不重复触发
     private var lastClipboardChangeCount = 0
@@ -25,6 +24,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.setActivationPolicy(.accessory) // 不占 Dock
+
+        // 预热朗读管线：把嗓音提前加载好，避免第一次点朗读时现加载导致开头卡顿
+        SpeechService.shared.prewarm()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let image = NSImage(systemSymbolName: "translate", accessibilityDescription: "无感翻译") {
@@ -271,11 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func speak(text: String, target: String) {
-        synthesizer.stopSpeaking(at: .immediate)
-        let utter = AVSpeechUtterance(string: text)
-        utter.voice = AVSpeechSynthesisVoice(language: target == "en" ? "en-US" : "zh-CN")
-        utter.rate = 0.5
-        synthesizer.speak(utter)
+        SpeechService.shared.speak(text, language: target == "en" ? "en-US" : "zh-CN")
     }
 
     // MARK: 剪贴板监听

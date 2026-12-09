@@ -17,11 +17,13 @@ swiftc -O \
   TranslateApp/TranslationService.swift \
   TranslateApp/SelectionMonitor.swift \
   TranslateApp/PopupWindow.swift \
+  TranslateApp/SpeechService.swift \
   TranslateApp/SettingsView.swift \
   TranslateApp/HistoryStore.swift \
   TranslateApp/HotkeyManager.swift \
   TranslateApp/PopButton.swift \
   TranslateApp/ScreenshotOCR.swift \
+  TranslateApp/DesignSystem.swift \
   TranslateApp/MainWindow.swift \
   TranslateApp/Updater.swift \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo

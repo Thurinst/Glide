@@ -18,7 +18,6 @@ final class PopupWindow: NSPanel {
     private var pinned = false
     /// 多引擎对照区：主结果之外的其他引擎译文，纵向排列
     private let alternatesStack = NSStackView()
-    private let synthesizer = AVSpeechSynthesizer()
     private var pinButton: NSButton!
     /// 主纵向容器（存下来，后面按实际内容量它的高度来调窗口）
     private let contentStack = NSStackView()
@@ -208,21 +207,13 @@ final class PopupWindow: NSPanel {
     }
     @objc private func speakOriginal() {
         guard !currentOriginal.isEmpty else { return }
-        synthesizer.stopSpeaking(at: .immediate)
-        let utter = AVSpeechUtterance(string: currentOriginal)
         let detected = TranslationService.shared.detectLanguage(of: currentOriginal)
-        utter.voice = AVSpeechSynthesisVoice(language: detected == "zh" ? "zh-CN" : "en-US")
-        utter.rate = 0.5
-        synthesizer.speak(utter)
+        SpeechService.shared.speak(currentOriginal, language: detected == "zh" ? "zh-CN" : "en-US")
     }
     @objc private func speakTranslation() {
         guard !currentTranslation.isEmpty else { return }
-        synthesizer.stopSpeaking(at: .immediate)
-        let utter = AVSpeechUtterance(string: currentTranslation)
         let target = TranslateSettings.shared.fixedTarget
-        utter.voice = AVSpeechSynthesisVoice(language: target == "en" ? "en-US" : "zh-CN")
-        utter.rate = 0.5
-        synthesizer.speak(utter)
+        SpeechService.shared.speak(currentTranslation, language: target == "en" ? "en-US" : "zh-CN")
     }
     @objc private func togglePin() {
         pinned.toggle()
