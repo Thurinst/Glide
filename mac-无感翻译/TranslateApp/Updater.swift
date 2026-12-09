@@ -400,12 +400,12 @@ extension AppUpdater: URLSessionDownloadDelegate {
             try FileManager.default.moveItem(at: location, to: tmp)
         } catch {
             closeProgressPanel()
-            downloadTask = nil
+            self.downloadTask = nil
             showAlert(title: "更新失败", message: "保存下载文件失败：\(error.localizedDescription)")
             return
         }
         closeProgressPanel()
-        downloadTask = nil
+        self.downloadTask = nil
         install(dmgURL: tmp, version: pendingVersion)
     }
 
