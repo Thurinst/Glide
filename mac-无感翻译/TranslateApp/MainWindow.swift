@@ -177,6 +177,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputView.allowsUndo = true
         inputView.delegate = self
         inputView.textContainerInset = NSSize(width: 8, height: 26)
+        // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
+        inputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        inputView.isVerticallyResizable = true
+        inputView.isHorizontallyResizable = false
+        inputView.autoresizingMask = [.width]
+        inputView.textContainer?.widthTracksTextView = true
+        inputView.minSize = NSSize(width: 0, height: 0)
+        inputView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         inputView.drawsBackground = true
         inputView.backgroundColor = .controlBackgroundColor
         let inputScroll = NSScrollView()
@@ -217,6 +225,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         outputView.isSelectable = true
         outputView.delegate = self
         outputView.textContainerInset = NSSize(width: 8, height: 26)
+        // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
+        outputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
+        outputView.isVerticallyResizable = true
+        outputView.isHorizontallyResizable = false
+        outputView.autoresizingMask = [.width]
+        outputView.textContainer?.widthTracksTextView = true
+        outputView.minSize = NSSize(width: 0, height: 0)
+        outputView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         outputView.drawsBackground = true
         outputView.backgroundColor = .controlBackgroundColor
         let outputScroll = NSScrollView()
