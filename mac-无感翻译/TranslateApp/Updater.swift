@@ -7,16 +7,24 @@ import Foundation
 /// 只做 Mac 版；公开仓库，无需鉴权。
 /// 启动后 3 秒自动静默检查一次（设置 → 通用「启动时自动检查更新」，默认开）；安装前先核对 dmg 里
 /// 新 App 的 Info.plist 版本号，读不到或对不上就中止并保留旧版。
+/// API（api.github.com）限流 403 / 网络失败 / 解析失败时，改走网页备用通道（github.com/releases/latest，
+/// 不占 API 额度）；备用通道也失败时明确提示限流原因并给手动下载的出口。
 final class AppUpdater: NSObject {
     static let shared = AppUpdater()
 
     // MARK: 常量
 
     private let repoLatestURL = URL(string: "https://api.github.com/repos/Thurinst/Glide/releases/latest")!
+    /// 网页备用通道：github.com/releases/latest（302 跳到最新 release 的 tag 页），不走 api.github.com，不占 API 额度
+    private let webLatestURL = URL(string: "https://github.com/Thurinst/Glide/releases/latest")!
+    /// 手动下载的发布页（限流提示里「打开发布页」按钮用）
+    private let releasesPageURL = URL(string: "https://github.com/Thurinst/Glide/releases")!
     private let dmgPrefix = "Glide-mac-"
     private let dmgSuffix = ".dmg"
     private let appName = "无感翻译.app"
     private let logPath = "/tmp/glide-update.log"
+    /// 从 release 网页 HTML 里找 Glide-mac-x.y.z.dmg 的正则（用 [.] 写字面点，避免反斜杠转义）
+    private static let dmgNameRegex = try? NSRegularExpression(pattern: "Glide-mac-([0-9]+[.][0-9]+[.][0-9]+)[.]dmg")
 
     // MARK: 状态
 
@@ -60,6 +68,8 @@ final class AppUpdater: NSObject {
 
     /// 手动检查：任何结果都弹窗告知。启动自动检查传 silent: true：网络失败、解析失败、
     /// 无 Mac 包、已是最新时一律静默，只有发现新版时才弹确认框。
+    /// API 返回 403（限流）/ 网络失败 / 解析失败时，改走网页备用通道；备用通道也失败时，
+    /// 非静默才弹限流/网络提示（明确原因 + 打开发布页按钮）。
     func checkForUpdates(silent: Bool = false) {
         if downloadTask != nil {
             if !silent { showAlert(title: "正在下载更新", message: "新版本正在下载中，请稍候。") }
@@ -72,23 +82,138 @@ final class AppUpdater: NSObject {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
-            DispatchQueue.main.async { self.checking = false }
-            if let error = error {
-                if !silent { self.showAlert(title: "检查更新失败", message: "网络错误：\(error.localizedDescription)") }
+            if error != nil {
+                // 网络失败：走网页备用通道（不占 API 额度）
+                self.checkViaWebPage(silent: silent, rateLimited: false)
                 return
             }
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, let data = data else {
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                if !silent { self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(code)），请稍后再试。") }
+            guard let http = resp as? HTTPURLResponse, let data = data else {
+                // 拿不到合法的 HTTP 响应：同样走网页备用通道
+                self.checkViaWebPage(silent: silent, rateLimited: false)
+                return
+            }
+            guard http.statusCode == 200 else {
+                if http.statusCode == 403 {
+                    // GitHub API 限流（未登录每小时限 60 次，共享 IP 容易撞上限）：走网页备用通道
+                    self.checkViaWebPage(silent: silent, rateLimited: true)
+                } else {
+                    self.finishChecking()
+                    if !silent { self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(http.statusCode)），请稍后再试。") }
+                }
                 return
             }
             do {
                 let release = try JSONDecoder().decode(ReleaseInfo.self, from: data)
+                self.finishChecking()
                 self.handleRelease(release, silent: silent)
             } catch {
-                if !silent { self.showAlert(title: "检查更新失败", message: "解析 GitHub 返回失败：\(error.localizedDescription)") }
+                // 解析失败：走网页备用通道
+                self.checkViaWebPage(silent: silent, rateLimited: false)
             }
         }.resume()
+    }
+
+    /// 检查流程结束，允许下一次检查（主线程上把 checking 置回 false）
+    private func finishChecking() {
+        DispatchQueue.main.async { self.checking = false }
+    }
+
+    /// 网页备用通道：不走 api.github.com，不占 API 额度，分两步——
+    /// 1) GET https://github.com/Thurinst/Glide/releases/latest（302 跳到最新 release 的 tag 页），从最终 URL 取 tag；
+    /// 2) GET https://github.com/Thurinst/Glide/releases/expanded_assets/{tag}（GitHub 自己加载附件列表用的接口），
+    /// 从返回的附件列表片段里正则找 Glide-mac-x.y.z.dmg 取 Mac 版本号。
+    /// 注意：release 页首屏 HTML 里不含附件文件名（附件列表是 AJAX 另取的），只对首屏做正则取不到版本号，
+    /// 所以必须有第二步。两个都拿到且高于当前版本时弹确认框（无更新日志，只显示版本号）；
+    /// 拿不到就按限流/网络失败提示。
+    private func checkViaWebPage(silent: Bool, rateLimited: Bool) {
+        var req = URLRequest(url: webLatestURL)
+        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        // dataTask 默认跟随重定向；最终 URL 从 resp.url 取
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
+            guard let self = self else { return }
+            guard error == nil,
+                  let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  let tag = resp?.url?.lastPathComponent, tag.hasPrefix("v") else {
+                self.finishChecking()
+                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                return
+            }
+            // 第一步只要 tag（首屏 HTML 用不上）；第二步取附件列表片段拿版本号
+            self.fetchMacVersionFromExpandedAssets(tag: tag, silent: silent, rateLimited: rateLimited)
+        }.resume()
+    }
+
+    /// 网页备用通道第二步：取 release 的附件列表片段，从里面正则找 Glide-mac-x.y.z.dmg；
+    /// 拿到版本号且高于当前版本时弹确认框，否则按限流/网络失败提示。
+    private func fetchMacVersionFromExpandedAssets(tag: String, silent: Bool, rateLimited: Bool) {
+        guard let url = URL(string: "https://github.com/Thurinst/Glide/releases/expanded_assets/\(tag)") else {
+            self.finishChecking()
+            if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+            return
+        }
+        var req = URLRequest(url: url)
+        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
+            guard let self = self else { return }
+            guard error == nil,
+                  let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                  let data = data else {
+                self.finishChecking()
+                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                return
+            }
+            // 片段很小，只做正则提取，不全量解析；找不到版本号就当备用通道失败
+            let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            guard let newVersion = Self.macVersion(fromReleasePageHTML: html) else {
+                self.finishChecking()
+                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                return
+            }
+            let current = self.currentVersion()
+            if Self.compareVersion(newVersion, current) != .orderedDescending {
+                self.finishChecking()
+                if !silent { self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。") }
+                return
+            }
+            guard let downloadURL = URL(string: "https://github.com/Thurinst/Glide/releases/download/\(tag)/Glide-mac-\(newVersion).dmg") else {
+                self.finishChecking()
+                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                return
+            }
+            self.finishChecking()
+            DispatchQueue.main.async {
+                self.showUpdateConfirm(newVersion: newVersion, tagName: tag, changelog: nil, downloadURL: downloadURL)
+            }
+        }.resume()
+    }
+
+    /// 从附件列表片段 HTML 里找 Glide-mac-x.y.z.dmg，取 Mac 版本号；找不到返回 nil
+    private static func macVersion(fromReleasePageHTML html: String) -> String? {
+        guard let regex = dmgNameRegex,
+              let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
+              match.numberOfRanges > 1,
+              let vRange = Range(match.range(at: 1), in: html) else { return nil }
+        let v = String(html[vRange])
+        return v.isEmpty ? nil : v
+    }
+
+    /// 限流 / 备用通道失败提示：明确说明原因，并给「打开发布页」手动下载的出口
+    private func showRateLimitAlert(rateLimited: Bool) {
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = "检查更新失败"
+            if rateLimited {
+                alert.informativeText = "GitHub 接口限流了：未登录时每小时限 60 次，家里共享 IP 容易撞上限。\n\n请过一会儿再试，或直接从 GitHub 发布页手动下载新版本。"
+            } else {
+                alert.informativeText = "检查更新失败，可能是网络问题，也可能是 GitHub 接口访问受限。\n\n请检查网络后过一会儿再试，或直接从 GitHub 发布页手动下载新版本。"
+            }
+            alert.addButton(withTitle: "打开发布页")
+            alert.addButton(withTitle: "知道了")
+            let resp = alert.runModal()
+            if resp == .alertFirstButtonReturn {
+                NSWorkspace.shared.open(self.releasesPageURL)
+            }
+        }
     }
 
     private func handleRelease(_ release: ReleaseInfo, silent: Bool) {
@@ -103,23 +228,27 @@ final class AppUpdater: NSObject {
                 if !silent { self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。") }
                 return
             }
-            // 更新日志取自 Release body（发版时写在 Release notes 最前面）；取不到就只显示版本号
-            var info = "当前版本 \(current)，最新版本 \(newVersion)（\(release.tagName)）。"
-            let changelog = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if !changelog.isEmpty {
-                let shown = changelog.count > 600 ? String(changelog.prefix(600)) + "…" : changelog
-                info += "\n\n更新内容：\n\(shown)"
-            }
-            info += "\n\n点「更新」自动下载并安装，安装完成后自动重启。"
-            let alert = NSAlert()
-            alert.messageText = "发现新版本 \(newVersion)"
-            alert.informativeText = info
-            alert.addButton(withTitle: "更新")
-            alert.addButton(withTitle: "取消")
-            let resp = alert.runModal()
-            if resp == .alertFirstButtonReturn {
-                self.startDownload(url: asset.browserDownloadURL, version: newVersion)
-            }
+            self.showUpdateConfirm(newVersion: newVersion, tagName: release.tagName, changelog: release.body, downloadURL: asset.browserDownloadURL)
+        }
+    }
+
+    /// 发现新版时的确认框（API 通道与网页备用通道共用；调用方保证在主线程）。
+    /// changelog 为 nil 时只显示版本号（网页 HTML 里没有 Release body，不硬凑）。
+    private func showUpdateConfirm(newVersion: String, tagName: String, changelog: String?, downloadURL: URL) {
+        var info = "当前版本 \(currentVersion())，最新版本 \(newVersion)（\(tagName)）。"
+        if let changelog = changelog?.trimmingCharacters(in: .whitespacesAndNewlines), !changelog.isEmpty {
+            let shown = changelog.count > 600 ? String(changelog.prefix(600)) + "…" : changelog
+            info += "\n\n更新内容：\n\(shown)"
+        }
+        info += "\n\n点「更新」自动下载并安装，安装完成后自动重启。"
+        let alert = NSAlert()
+        alert.messageText = "发现新版本 \(newVersion)"
+        alert.informativeText = info
+        alert.addButton(withTitle: "更新")
+        alert.addButton(withTitle: "取消")
+        let resp = alert.runModal()
+        if resp == .alertFirstButtonReturn {
+            self.startDownload(url: downloadURL, version: newVersion)
         }
     }
 
