@@ -63,6 +63,8 @@ enum DesignSystem {
     static var primaryButtonFont: NSFont { .systemFont(ofSize: 13, weight: .semibold) }
     /// 次要按钮文字：13pt 常规
     static var secondaryButtonFont: NSFont { .systemFont(ofSize: 13) }
+    /// 侧边栏工具栏按钮文字：11pt 常规（图标在上、文字在下，认得出才好点）
+    static var toolbarButtonFont: NSFont { .systemFont(ofSize: 11) }
 
     // MARK: 颜色（全部语义色，深浅色自动适配）
     static var text: NSColor { .labelColor }
@@ -75,6 +77,9 @@ enum DesignSystem {
     static var error: NSColor { .systemRed }
     /// 侧边栏背景：比主区深/浅一档，形成分区，不用卡片
     static var sidebarBackground: NSColor { .controlBackgroundColor }
+    /// 输入区底色：系统文本底色（浅色白、深色深灰），与窗口底色拉开一档，
+    /// 让可编辑区域一眼能认出来；不写死十六进制，深浅色自动适配
+    static var fieldBackground: NSColor { .textBackgroundColor }
     /// 输入区 placeholder 颜色
     static var placeholderText: NSColor { .placeholderTextColor }
 
@@ -145,6 +150,33 @@ enum DesignSystem {
             button.widthAnchor.constraint(equalToConstant: iconButtonSize),
             button.heightAnchor.constraint(equalToConstant: iconButtonSize),
         ])
+        return button
+    }
+
+    /// 输入区容器：1pt 分隔线边框 + 8pt 圆角 + 文本底色。
+    /// 文字直接落底色上看不出边界，加上这层克制的边界才一眼认得出这是可输入区；
+    /// 不加投影、不加渐变、不做成大卡片；masksToBounds 让内容裁剪进圆角。
+    static func styleFieldScrollView(_ scrollView: NSScrollView) {
+        scrollView.wantsLayer = true
+        scrollView.layer?.borderColor = separator.cgColor
+        scrollView.layer?.borderWidth = 1
+        scrollView.layer?.cornerRadius = fieldRadius
+        scrollView.layer?.backgroundColor = fieldBackground.cgColor
+        scrollView.layer?.masksToBounds = true
+    }
+
+    /// 图文按钮：图标在上、文字在下（Finder / Mail 工具栏的做法），一眼认得出是干什么的。
+    /// 无边框、无胶囊、无彩色底；禁用时系统自动把图标和文字一起灰化。
+    static func labeledIconButton(symbol: String, title: String, tooltip: String, target: AnyObject?, action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) ?? NSImage(),
+                              target: target, action: action)
+        button.title = title
+        button.imagePosition = .imageAbove
+        button.isBordered = false
+        button.font = toolbarButtonFont
+        button.contentTintColor = secondaryText
+        button.toolTip = tooltip
+        button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
 }

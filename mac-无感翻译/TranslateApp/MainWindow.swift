@@ -149,14 +149,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyEmptyView.addArrangedSubview(historyEmptySubtitleLabel)
         historyEmptyView.setCustomSpacing(DesignSystem.space8, after: historyEmptyIcon)
 
-        // 历史底部工具栏：一排图标按钮（收藏 / 朗读 / 复制 / 删除 / 导出 / 清空），
-        // 不再是两排胶囊文字按钮；无选中 / 无记录时对应按钮禁用
-        historyFavButton = DesignSystem.iconButton(symbol: "star", tooltip: "收藏", target: self, action: #selector(toggleFavoriteSelected))
-        historySpeakButton = DesignSystem.iconButton(symbol: "speaker.wave.2", tooltip: "朗读", target: self, action: #selector(speakSelectedHistory))
-        historyCopyButton = DesignSystem.iconButton(symbol: "doc.on.doc", tooltip: "复制", target: self, action: #selector(copySelectedHistory))
-        historyDeleteButton = DesignSystem.iconButton(symbol: "trash", tooltip: "删除", target: self, action: #selector(deleteSelected))
-        historyExportButton = DesignSystem.iconButton(symbol: "square.and.arrow.up", tooltip: "导出", target: self, action: #selector(showExportMenu(_:)))
-        historyClearButton = DesignSystem.iconButton(symbol: "xmark.circle", tooltip: "清空", target: self, action: #selector(clearHistory))
+        // 历史底部工具栏：一排图文按钮（图标在上、文字在下，Finder / Mail 工具栏的做法），
+        // 只靠图标认不出来，文字标签让每个操作一眼能认；tooltip 保留；
+        // 无选中 / 无记录时对应按钮禁用（系统自动把图标和文字一起灰化）
+        historyFavButton = DesignSystem.labeledIconButton(symbol: "star", title: "收藏", tooltip: "收藏", target: self, action: #selector(toggleFavoriteSelected))
+        historySpeakButton = DesignSystem.labeledIconButton(symbol: "speaker.wave.2", title: "朗读", tooltip: "朗读", target: self, action: #selector(speakSelectedHistory))
+        historyCopyButton = DesignSystem.labeledIconButton(symbol: "doc.on.doc", title: "复制", tooltip: "复制", target: self, action: #selector(copySelectedHistory))
+        historyDeleteButton = DesignSystem.labeledIconButton(symbol: "trash", title: "删除", tooltip: "删除", target: self, action: #selector(deleteSelected))
+        historyExportButton = DesignSystem.labeledIconButton(symbol: "square.and.arrow.up", title: "导出", tooltip: "导出", target: self, action: #selector(showExportMenu(_:)))
+        historyClearButton = DesignSystem.labeledIconButton(symbol: "xmark.circle", title: "清空", tooltip: "清空", target: self, action: #selector(clearHistory))
         let historyToolbar = NSStackView(views: [historyFavButton, historySpeakButton, historyCopyButton, historyDeleteButton, historyExportButton, historyClearButton])
         historyToolbar.orientation = .horizontal
         historyToolbar.alignment = .centerY
@@ -207,13 +208,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         langRow.spacing = DesignSystem.space8
         langRow.translatesAutoresizingMaskIntoConstraints = false
 
-        // 原文区：字段标签在上方，文字直接落在窗口底色上（无边框、无填充卡片，编辑器风格）
+        // 原文区：字段标签在上方；输入区用 1pt 分隔线边框 + 8pt 圆角 + 文本底色圈出来，
+        // 让可编辑区域一眼能认（之前文字直接落底色上，看不出哪里是输入框）；不加投影、不加渐变
         let inputCaption = DesignSystem.sectionLabel("原文")
         inputView.font = DesignSystem.inputFont
         inputView.isRichText = false
         inputView.allowsUndo = true
         inputView.delegate = self
-        inputView.textContainerInset = NSSize(width: 0, height: 4)
+        inputView.textContainerInset = NSSize(width: 12, height: 8)
         // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
         inputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
         inputView.isVerticallyResizable = true
@@ -230,14 +232,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputScroll.borderType = .noBorder
         inputScroll.backgroundColor = .clear
         inputScroll.drawsBackground = false
+        DesignSystem.styleFieldScrollView(inputScroll)
         inputScroll.translatesAutoresizingMaskIntoConstraints = false
         inputPlaceholderLabel.font = DesignSystem.inputFont
         inputPlaceholderLabel.textColor = DesignSystem.placeholderText
         inputPlaceholderLabel.translatesAutoresizingMaskIntoConstraints = false
         inputScroll.addSubview(inputPlaceholderLabel)
         NSLayoutConstraint.activate([
-            inputPlaceholderLabel.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 4),
-            inputPlaceholderLabel.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 0),
+            inputPlaceholderLabel.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 8),
+            inputPlaceholderLabel.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 12),
         ])
 
         // 原文与译文之间的细分隔线（分区，不用卡片边框）
@@ -252,7 +255,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         outputView.isEditable = true
         outputView.isSelectable = true
         outputView.delegate = self
-        outputView.textContainerInset = NSSize(width: 0, height: 4)
+        outputView.textContainerInset = NSSize(width: 12, height: 8)
         // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
         outputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
         outputView.isVerticallyResizable = true
@@ -269,14 +272,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         outputScroll.borderType = .noBorder
         outputScroll.backgroundColor = .clear
         outputScroll.drawsBackground = false
+        DesignSystem.styleFieldScrollView(outputScroll)
         outputScroll.translatesAutoresizingMaskIntoConstraints = false
         outputPlaceholderLabel.font = DesignSystem.outputFont
         outputPlaceholderLabel.textColor = DesignSystem.placeholderText
         outputPlaceholderLabel.translatesAutoresizingMaskIntoConstraints = false
         outputScroll.addSubview(outputPlaceholderLabel)
         NSLayoutConstraint.activate([
-            outputPlaceholderLabel.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 4),
-            outputPlaceholderLabel.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 0),
+            outputPlaceholderLabel.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 8),
+            outputPlaceholderLabel.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 12),
         ])
 
         polishHintLabel.font = DesignSystem.hintFont
