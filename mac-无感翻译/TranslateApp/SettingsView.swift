@@ -59,6 +59,7 @@ private final class HotkeyRecordButton: NSButton {
 final class SettingsWindowController: NSWindowController {
     // MARK: 通用
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
+    private let autoUpdateCheck = NSButton(checkboxWithTitle: "启动时自动检查更新", target: nil, action: nil)
     private let autoCheck = NSButton(checkboxWithTitle: "划词后自动翻译（鼠标松开即弹）", target: nil, action: nil)
     private let popButtonCheck = NSButton(checkboxWithTitle: "点击「译」图标才翻译：划词后只显示小「译」图标，点一下才翻译（关掉则划词自动弹翻译）", target: nil, action: nil)
     private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
@@ -151,13 +152,14 @@ final class SettingsWindowController: NSWindowController {
         guard let content = window?.contentView else { return }
 
         // ---- 通用 ----
-        for check in [launchCheck, autoCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
+        for check in [launchCheck, autoUpdateCheck, autoCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
             check.target = self
             check.action = #selector(saveAll)
         }
         let generalTab = tabView(label: "通用", views: [
             sectionHeader("启动与行为"),
             launchCheck,
+            autoUpdateCheck,
             autoCheck,
             popButtonCheck,
             recordHistoryCheck,
@@ -272,6 +274,7 @@ final class SettingsWindowController: NSWindowController {
         deepLKeyField.stringValue = s.deepLKey
         targetPopup.selectItem(at: s.fixedTarget == "auto" ? 0 : (s.fixedTarget == "zh-CN" ? 1 : 2))
         launchCheck.state = s.launchAtLogin ? .on : .off
+        autoUpdateCheck.state = s.autoCheckForUpdates ? .on : .off
         autoCheck.state = s.autoTranslateOnSelect ? .on : .off
         popButtonCheck.state = s.showPopButton ? .on : .off
         recordHistoryCheck.state = s.recordSelectionHistory ? .on : .off
@@ -313,6 +316,7 @@ final class SettingsWindowController: NSWindowController {
         s.deepLKey = deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces)
         s.fixedTarget = targetPopup.indexOfSelectedItem == 0 ? "auto" : (targetPopup.indexOfSelectedItem == 1 ? "zh-CN" : "en")
         s.launchAtLogin = launchCheck.state == .on
+        s.autoCheckForUpdates = autoUpdateCheck.state == .on
         s.autoTranslateOnSelect = autoCheck.state == .on
         s.showPopButton = popButtonCheck.state == .on
         s.recordSelectionHistory = recordHistoryCheck.state == .on

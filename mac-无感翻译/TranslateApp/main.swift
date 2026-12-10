@@ -91,6 +91,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppUpdater.shared.checkPermissionAfterUpdateIfNeeded()
         }
 
+        // 启动时自动检查更新：后台静默查一次，已是最新不打扰，有新版才弹确认框
+        // （可在设置 → 通用里关；手动点「检查更新…」不受此开关影响）
+        if TranslateSettings.shared.autoCheckForUpdates {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                AppUpdater.shared.checkForUpdates(silent: true)
+            }
+        }
+
         // 首次启动提醒开辅助功能权限（只弹一次）
         if !UserDefaults.standard.bool(forKey: "permissionPrompted") {
             UserDefaults.standard.set(true, forKey: "permissionPrompted")

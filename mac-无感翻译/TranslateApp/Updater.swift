@@ -5,6 +5,8 @@ import Foundation
 /// 应用内自动更新：查 GitHub 最新 Release → 下载 .dmg → 挂载 → 生成安装脚本 → 退出并由脚本完成替换。
 /// 全程不需要用户手动下载 dmg、拖进应用程序、跑 xattr、重授权限（xattr 由安装脚本自动跑）。
 /// 只做 Mac 版；公开仓库，无需鉴权。
+/// 启动后 3 秒自动静默检查一次（设置 → 通用「启动时自动检查更新」，默认开）；安装前先核对 dmg 里
+/// 新 App 的 Info.plist 版本号，读不到或对不上就中止并保留旧版。
 final class AppUpdater: NSObject {
     static let shared = AppUpdater()
 
@@ -54,11 +56,13 @@ final class AppUpdater: NSObject {
         return v.isEmpty ? nil : String(v)
     }
 
-    // MARK: 检查更新（入口：菜单栏 / 设置「关于」页调用）
+    // MARK: 检查更新（入口：菜单栏 / 设置「关于」页调用；启动自动检查走 silent: true）
 
-    func checkForUpdates() {
+    /// 手动检查：任何结果都弹窗告知。启动自动检查传 silent: true：网络失败、解析失败、
+    /// 无 Mac 包、已是最新时一律静默，只有发现新版时才弹确认框。
+    func checkForUpdates(silent: Bool = false) {
         if downloadTask != nil {
-            showAlert(title: "正在下载更新", message: "新版本正在下载中，请稍候。")
+            if !silent { showAlert(title: "正在下载更新", message: "新版本正在下载中，请稍候。") }
             return
         }
         guard !checking else { return }
@@ -70,38 +74,46 @@ final class AppUpdater: NSObject {
             guard let self = self else { return }
             DispatchQueue.main.async { self.checking = false }
             if let error = error {
-                self.showAlert(title: "检查更新失败", message: "网络错误：\(error.localizedDescription)")
+                if !silent { self.showAlert(title: "检查更新失败", message: "网络错误：\(error.localizedDescription)") }
                 return
             }
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200, let data = data else {
                 let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
-                self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(code)），请稍后再试。")
+                if !silent { self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(code)），请稍后再试。") }
                 return
             }
             do {
                 let release = try JSONDecoder().decode(ReleaseInfo.self, from: data)
-                self.handleRelease(release)
+                self.handleRelease(release, silent: silent)
             } catch {
-                self.showAlert(title: "检查更新失败", message: "解析 GitHub 返回失败：\(error.localizedDescription)")
+                if !silent { self.showAlert(title: "检查更新失败", message: "解析 GitHub 返回失败：\(error.localizedDescription)") }
             }
         }.resume()
     }
 
-    private func handleRelease(_ release: ReleaseInfo) {
+    private func handleRelease(_ release: ReleaseInfo, silent: Bool) {
         DispatchQueue.main.async {
             guard let asset = release.assets.first(where: { $0.name.hasPrefix(self.dmgPrefix) && $0.name.hasSuffix(self.dmgSuffix) }),
                   let newVersion = Self.version(fromDMGName: asset.name) else {
-                self.showAlert(title: "检查更新失败", message: "最新 Release 里没有找到 Mac 安装包。")
+                if !silent { self.showAlert(title: "检查更新失败", message: "最新 Release 里没有找到 Mac 安装包。") }
                 return
             }
             let current = self.currentVersion()
             if Self.compareVersion(newVersion, current) != .orderedDescending {
-                self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。")
+                if !silent { self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。") }
                 return
             }
+            // 更新日志取自 Release body（发版时写在 Release notes 最前面）；取不到就只显示版本号
+            var info = "当前版本 \(current)，最新版本 \(newVersion)（\(release.tagName)）。"
+            let changelog = (release.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !changelog.isEmpty {
+                let shown = changelog.count > 600 ? String(changelog.prefix(600)) + "…" : changelog
+                info += "\n\n更新内容：\n\(shown)"
+            }
+            info += "\n\n点「更新」自动下载并安装，安装完成后自动重启。"
             let alert = NSAlert()
             alert.messageText = "发现新版本 \(newVersion)"
-            alert.informativeText = "当前版本 \(current)，最新版本 \(newVersion)（\(release.tagName)）。点「更新」自动下载并安装，安装完成后自动重启。"
+            alert.informativeText = info
             alert.addButton(withTitle: "更新")
             alert.addButton(withTitle: "取消")
             let resp = alert.runModal()
@@ -240,6 +252,23 @@ final class AppUpdater: NSObject {
                 self.showAlert(title: "更新失败", message: "安装包里没有找到新版 App，请稍后再试。")
                 return
             }
+            // 安装前校验：dmg 里新 App 的 Info.plist 版本号必须与期望版本一致、且确实高于当前版本；
+            // 读不到或对不上就中止，不写安装脚本、不删旧版
+            guard let installedVersion = Bundle(url: newApp)?.infoDictionary?["CFBundleShortVersionString"] as? String else {
+                self.detachDMG(at: mountPoint)
+                self.showAlert(title: "更新失败", message: "无法读取安装包里新版 App 的版本号，已保留旧版，请稍后再试。")
+                return
+            }
+            guard installedVersion == version else {
+                self.detachDMG(at: mountPoint)
+                self.showAlert(title: "更新失败", message: "安装包里的版本号（\(installedVersion)）与期望的版本（\(version)）不一致，已保留旧版，请稍后再试。")
+                return
+            }
+            guard Self.compareVersion(installedVersion, self.currentVersion()) == .orderedDescending else {
+                self.detachDMG(at: mountPoint)
+                self.showAlert(title: "更新失败", message: "安装包里的版本号（\(installedVersion)）不高于当前版本（\(self.currentVersion())），已保留旧版。")
+                return
+            }
             let scriptURL: URL
             do {
                 scriptURL = try self.writeInstallScript(mountPoint: mountPoint, dmgURL: dmgURL)
@@ -358,9 +387,11 @@ final class AppUpdater: NSObject {
 
 private struct ReleaseInfo: Decodable {
     let tagName: String
+    let body: String?
     let assets: [ReleaseAsset]
     enum CodingKeys: String, CodingKey {
         case tagName = "tag_name"
+        case body
         case assets
     }
 }

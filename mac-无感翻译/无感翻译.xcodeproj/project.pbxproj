@@ -20,6 +20,9 @@
 		46915DC4B9B294E3C7F4ECA7 /* PopButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5990972B024626D9B73F929F /* PopButton.swift */; };
 		4F7F111F2A523E34E407D193 /* ScreenshotOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8408F33215A909505E3ADF1D /* ScreenshotOCR.swift */; };
 		ACAB8A105F0CAEB81227BCE5 /* MainWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B1CCDA319211E0FDB026236 /* MainWindow.swift */; };
+		52206318616623E7CC90DCC8 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52AFE70F1A7412F456D6E320 /* Updater.swift */; };
+		61376DF5C8720E8DE29B7101 /* SpeechService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */; };
+		C196D34076F79687D765F822 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */; };
 		9644896FC1E920AC0A5CE169 /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4015561E27C3B090AC796B90 /* Vision.framework */; };
 		7BF5A08012FE466F61EF80D8 /* ServiceManagement.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 92AE952BF1565FEB0E08FB62 /* ServiceManagement.framework */; };
 /* End PBXBuildFile section */
@@ -41,6 +44,9 @@
 		5990972B024626D9B73F929F /* PopButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopButton.swift; sourceTree = "<group>"; };
 		8408F33215A909505E3ADF1D /* ScreenshotOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotOCR.swift; sourceTree = "<group>"; };
 		7B1CCDA319211E0FDB026236 /* MainWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainWindow.swift; sourceTree = "<group>"; };
+		52AFE70F1A7412F456D6E320 /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
+		B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechService.swift; sourceTree = "<group>"; };
+		F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		4015561E27C3B090AC796B90 /* Vision.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Vision.framework; path = System/Library/Frameworks/Vision.framework; sourceTree = SDKROOT; };
 		92AE952BF1565FEB0E08FB62 /* ServiceManagement.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ServiceManagement.framework; path = System/Library/Frameworks/ServiceManagement.framework; sourceTree = SDKROOT; };
 		09480EF7C81335C12C2E5A13 /* icon_16x16.png.b64 */ = {isa = PBXFileReference; lastKnownFileType = text; path = icon_16x16.png.b64; sourceTree = "<group>"; };
@@ -103,6 +109,9 @@
 			5990972B024626D9B73F929F /* PopButton.swift */,
 			8408F33215A909505E3ADF1D /* ScreenshotOCR.swift */,
 			7B1CCDA319211E0FDB026236 /* MainWindow.swift */,
+			52AFE70F1A7412F456D6E320 /* Updater.swift */,
+			B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */,
+			F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */,
 			);
 			path = TranslateApp;
 			sourceTree = "<group>";
@@ -251,6 +260,9 @@
 				46915DC4B9B294E3C7F4ECA7 /* PopButton.swift in Sources */,
 				4F7F111F2A523E34E407D193 /* ScreenshotOCR.swift in Sources */,
 				ACAB8A105F0CAEB81227BCE5 /* MainWindow.swift in Sources */,
+				52206318616623E7CC90DCC8 /* Updater.swift in Sources */,
+				61376DF5C8720E8DE29B7101 /* SpeechService.swift in Sources */,
+				C196D34076F79687D765F822 /* DesignSystem.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

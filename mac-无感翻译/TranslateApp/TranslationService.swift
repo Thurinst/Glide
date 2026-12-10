@@ -103,6 +103,11 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "recordSelectionHistory") as? Bool ?? true }
         set { d.set(newValue, forKey: "recordSelectionHistory") }
     }
+    /// 启动时自动检查更新：启动后延迟查一次 GitHub 最新 Release（默认开，可在设置 → 通用里关）
+    var autoCheckForUpdates: Bool {
+        get { d.object(forKey: "autoCheckForUpdates") as? Bool ?? true }
+        set { d.set(newValue, forKey: "autoCheckForUpdates") }
+    }
     /// 主窗口源语言：auto / zh / en
     var fixedSource: String {
         get { d.string(forKey: "fixedSource") ?? "auto" }
