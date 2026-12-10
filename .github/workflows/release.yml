@@ -5,10 +5,14 @@
 #   2. 在 GitHub 网页 Actions → 本工作流 → Run workflow 手动触发（可填 tag）。
 #
 # 产物（Release 的附件，可直接下载）：
-#   无感翻译-mac-2.0.6.dmg        Mac App（双击 .dmg，把 .app 拖进 /Applications）
-#   无感翻译-windows-2.0.0.exe    Windows App（双击就能跑，不用装 Python）
-#   无感翻译-Chrome扩展.zip       Chrome / ego lite 扩展（解压后加载已解压的扩展）
-#   无感翻译-Edge扩展.zip         Edge 扩展（解压后加载已解压的扩展）
+#   Glide-mac-<Mac 版本>.dmg      Mac App（双击 .dmg，把 .app 拖进 /Applications）
+#   Glide-windows-2.0.0.exe       Windows App（双击就能跑，不用装 Python）
+#   Glide-Chrome-extension.zip    Chrome / ego lite 扩展（解压后加载已解压的扩展）
+#   Glide-Edge-extension.zip      Edge 扩展（解压后加载已解压的扩展）
+#
+# Mac 版本号来源：mac-无感翻译/Info.plist 的 CFBundleShortVersionString。
+# 发版时只改这一处，工作流自动读它生成 dmg 文件名，不再手动改名。
+# 应用内更新器靠 Glide-mac-*.dmg 文件名解析版本，产物名必须严格按此格式。
 name: Build and Release
 
 on:
@@ -28,6 +32,8 @@ jobs:
   build-macos:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
     runs-on: macos-15
+    outputs:
+      mac_version: ${{ steps.macver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +52,14 @@ jobs:
         run: bash build.sh
         working-directory: mac-无感翻译
 
+      - name: 从 Info.plist 读取 Mac 版本号（dmg 文件名与 Release 附件名由此生成）
+        id: macver
+        run: |
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "无感翻译.app/Contents/Info.plist")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Mac 版本：$VERSION"
+        working-directory: mac-无感翻译
+
       - name: 把图标放进 .app
         run: |
           cp /tmp/AppIcon.icns "无感翻译.app/Contents/Resources/AppIcon.icns"
@@ -59,13 +73,13 @@ jobs:
         run: |
           hdiutil create -volname "无感翻译" \
             -srcfolder "mac-无感翻译/无感翻译.app" \
-            -ov -format UDZO "Glide-mac-2.1.5.dmg"
-          ls -la "Glide-mac-2.1.5.dmg"
+            -ov -format UDZO "Glide-mac-${{ steps.macver.outputs.version }}.dmg"
+          ls -la "Glide-mac-${{ steps.macver.outputs.version }}.dmg"
 
       - uses: actions/upload-artifact@v4
         with:
           name: mac-dmg
-          path: Glide-mac-2.1.5.dmg
+          path: Glide-mac-${{ steps.macver.outputs.version }}.dmg
 
   build-windows:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
@@ -138,7 +152,7 @@ jobs:
         run: |
           ls -R artifacts
           gh release create "$RELEASE_TAG" \
-            "artifacts/mac-dmg/Glide-mac-2.1.5.dmg" \
+            "artifacts/mac-dmg/Glide-mac-${{ needs.build-macos.outputs.mac_version }}.dmg" \
             "artifacts/windows-exe/Glide-windows-2.0.0.exe" \
             "artifacts/extensions/Glide-Chrome-extension.zip" \
             "artifacts/extensions/Glide-Edge-extension.zip" \
