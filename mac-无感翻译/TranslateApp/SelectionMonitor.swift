@@ -11,22 +11,29 @@ final class SelectionMonitor {
     private var mouseDownMonitor: Any?
     private var mouseDownPoint: NSPoint = .zero
     private var lastText = ""
-    private var lastTime: Date = .distantPast
+    private var lastDeliverTime: Date = .distantPast
+    private var pendingFetch: DispatchWorkItem?
 
     func start() {
-        // 记下每次鼠标按下的位置，用来判断松开时是不是一次拖拽选词
+        // 记下每次鼠标按下的位置，用来判断松开时是不是一次拖拽选词；
+        // 按下说明用户开始新的选择，取消上一次还没执行的读取，避免读到拖拽途中的中间选区
         mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
             self?.mouseDownPoint = NSEvent.mouseLocation
+            self?.pendingFetch?.cancel()
+            self?.pendingFetch = nil
         }
         // 全局鼠标松开监听（需要辅助功能权限，否则拿不到选中文本）
         mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
             self?.handleMouseUp()
         }
-        // 也监听本 App 内的松开，方便在设置窗口里测试
+        // 也监听本 App 内的按下/松开，方便在设置窗口里测试（本 App 内只读 AX，不模拟 Cmd+C）
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.pendingFetch?.cancel()
+            self?.pendingFetch = nil
+            return event
+        }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                self?.fetchSelectedText()
-            }
+            self?.scheduleFetch(allowClipboardFallback: false)
             return event
         }
     }
@@ -36,21 +43,31 @@ final class SelectionMonitor {
         if let m = mouseDownMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
         mouseDownMonitor = nil
+        pendingFetch?.cancel()
+        pendingFetch = nil
     }
 
     private func handleMouseUp() {
         guard TranslateSettings.shared.autoTranslateOnSelect else { return }
-        // 防抖：300ms 内重复触发只算一次
-        if Date().timeIntervalSince(lastTime) < 0.3 { return }
-        lastTime = Date()
         // 拖拽选词：按下后移动超过 5pt 才算拖拽；单纯点一下不走 Cmd+C 兜底
         let up = NSEvent.mouseLocation
         let dx = up.x - mouseDownPoint.x
         let dy = up.y - mouseDownPoint.y
         let dragged = (dx * dx + dy * dy) >= 25
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.fetchSelectedText(allowClipboardFallback: dragged)
+        scheduleFetch(allowClipboardFallback: dragged)
+    }
+
+    /// 松开后 0.15s 再读选区，给目标 App 更新选区的时间。
+    /// 连续松开（双击选词、快速重选）只保留最后一次的读取，
+    /// 旧的读取若照常执行，可能读到中间状态或覆盖新选择。
+    private func scheduleFetch(allowClipboardFallback: Bool) {
+        pendingFetch?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.pendingFetch = nil
+            self?.fetchSelectedText(allowClipboardFallback: allowClipboardFallback)
         }
+        pendingFetch = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
     }
 
     /// 手动触发：翻译剪贴板 / 当前选中（快捷键用）
@@ -66,6 +83,10 @@ final class SelectionMonitor {
         }
         if forceClipboardFallback || (allowClipboardFallback && shouldUseClipboardFallback()) {
             clipboardFallback(at: mouse)
+        } else {
+            // 当前没有选中文字（点空白处取消选择等）：清掉去重记录，
+            // 之后再选同一段文字也能正常出「译」按钮
+            lastText = ""
         }
     }
 
@@ -74,9 +95,11 @@ final class SelectionMonitor {
         guard t.count >= 1, t.count <= 5000 else { return }
         // 选中的是一串网址（如 https://...、www.xxx.com、xxx.com）不翻译
         guard !Self.isURLLike(t) else { return }
-        // 同一段文本重复选中不重复弹窗
-        if t == lastText { return }
+        // 同一段文本短时间内重复触发只算一次（如双击选词的两次松开）；
+        // 超过 1 秒再选同一段文字，照常出按钮/弹窗
+        if t == lastText && Date().timeIntervalSince(lastDeliverTime) < 1.0 { return }
         lastText = t
+        lastDeliverTime = Date()
         onSelectedText?(t, point)
     }
 
@@ -107,9 +130,12 @@ final class SelectionMonitor {
             let range = unsafeBitCast(rangeValue, to: AXValue.self)
             var cfRange = CFRange()
             if AXValueGetValue(range, .cfRange, &cfRange) {
-                let start = full.index(full.startIndex, offsetBy: min(cfRange.location, full.count))
-                let end = full.index(start, offsetBy: min(cfRange.length, full.count - cfRange.location))
-                let s = String(full[start..<end])
+                // AX 的 range 以 UTF-16 长度计，必须按 NSString 的 NSRange 切；
+                // 按 Swift Character 数切会在选区前有特殊字符时错位，读到后面的文字
+                let ns = full as NSString
+                guard cfRange.location >= 0, cfRange.length > 0,
+                      cfRange.location + cfRange.length <= ns.length else { return nil }
+                let s = ns.substring(with: NSRange(location: cfRange.location, length: cfRange.length))
                 if !s.isEmpty { return s }
             }
         }
