@@ -65,9 +65,11 @@ Markdown 摘要与检索索引目前尚不存在（Phase 4 记忆中心/导出�
 ### 4.3 API Key 安全迁移
 Data/KeychainStore.swift：KeychainStore（SecItem 通用密码，service=com.pudding.wuganfanyi）、
 SecretMigration.migrate（写入后回读一致才算成功）。
-TranslationService.swift `TranslateSettings.secret/setSecret`：读时 Keychain 优先；
-旧 UserDefaults 明文存在则迁移，成功才 removeObject 清旧值，失败保留旧值继续用；
-写时 Keychain 失败回退旧存储。apiKey 与 deepLKey 均已切换。
+TranslationService.swift `TranslateSettings.secret/saveSecret`：读时 Keychain 优先；
+旧 UserDefaults 明文存在则迁移，迁移成功并回读验证后才 removeObject 清旧值，
+迁移失败保留旧明文继续用；写入只走 Keychain，失败返回明确失败状态、
+保留原有凭据、不回退明文存储。apiKey/deepLKey 属性只读，
+写入统一走 saveAPIKey/saveDeepLKey 并处理结果。
 测试（假存储）：「secret migrated」「existing keychain value not overwritten」
 「failed migration keeps legacy」「empty legacy no-op」。真机 Keychain 行为尚未测试。
 
@@ -190,7 +192,8 @@ TranslateSettings.apiKey/deepLKey（TranslationService.swift）
 -> secret(account:legacyKey:):66：KeychainStore.read 命中直接返回；
 未命中读 UserDefaults 旧值 -> SecretMigration.migrate（KeychainStore.swift:57，
 写入后回读一致才成功）-> 成功 removeObject 清旧值；失败保留旧值返回。
-setSecret:84：Keychain 写成功清旧值，失败回退 UserDefaults。
+saveSecret：Keychain 写入成功并回读验证后清旧明文；写入失败返回 false、
+保留原有凭据、不回退明文，SettingsView 提示用户保存失败。
 KeychainStore：SecItem 通用密码，service=com.pudding.wuganfanyi，
 kSecAttrAccessibleAfterFirstUnlock。
 测试：假存储 4 项通过（migrated / not overwritten / failed keeps legacy / empty）。
@@ -273,3 +276,25 @@ Tests/main.swift 新增 5 项，CI 运行 #10（提交 e44da49）全部通过，
 2. 设置页面修改和保存 API Key（含失败提示）。
 3. 划词、双击、历史、收藏、朗读、快捷键、自动更新回归。
 4. 真实旧版本数据升级迁移。
+
+---
+
+# 附录三：写入入口收口与报告一致性（2026-12-20）
+
+- 旧描述清理：第 4.3 节与附录 C 的「失败回退旧存储/UserDefaults」已改与
+  当前代码一致。全文搜索 fallback/回退/UserDefaults/setSecret 复核：
+  剩余提及均为问题历史描述与「不回退」策略，无过时逻辑。
+- 写入入口收口（提交 5a626a6）：apiKey/deepLKey 改只读属性，删除吞结果的
+  setSecret；全项目 grep 无属性赋值写 Key 调用点；唯一写入入口
+  TranslateSettings.saveAPIKey/saveDeepLKey -> saveSecret -> SecretMigration.save，
+  均返回成功/失败，SettingsView.saveAll 处理失败并提示。
+- 测试覆盖对应：写失败保留旧凭据「old credential kept after save failure」；
+  新 Key 不入明文（save 只操作 SecretStore + 源码 grep 无明文写入路径）；
+  回读不一致「readback mismatch save fails」；清除失败
+  「clear failure not reported as success」「credential kept after clear failure」；
+  迁移失败保留旧明文「failed migration keeps legacy」；
+  入口失败结果由 save 返回 Bool 与 SettingsView 提示覆盖。
+- 实际结果：CI 运行 #11（提交 5a626a6）66 项 PASS、ALL PASS，
+  BUILD_OK 与 XCODE_BUILD_OK 均出现。
+- 阶段状态不变：Phase 2 代码级验收基本通过、真机验收待完成（四项强制门槛）；
+  Phase 3 不启动，2.3.0 不发布。不得宣称 Phase 2 完全验收通过。
