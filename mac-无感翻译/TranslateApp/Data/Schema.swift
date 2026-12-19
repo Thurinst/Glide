@@ -38,14 +38,35 @@ enum Schema {
         );
         """,
         """
+        CREATE TABLE IF NOT EXISTS parts_of_speech (
+            id TEXT PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL DEFAULT ''
+        );
+        """,
+        """
+        INSERT OR IGNORE INTO parts_of_speech(id, code, name) VALUES
+            ('pos-empty', '', '未标注'),
+            ('pos-noun', 'noun', '名词'),
+            ('pos-verb', 'verb', '动词'),
+            ('pos-adjective', 'adjective', '形容词'),
+            ('pos-adverb', 'adverb', '副词'),
+            ('pos-pronoun', 'pronoun', '代词'),
+            ('pos-preposition', 'preposition', '介词'),
+            ('pos-conjunction', 'conjunction', '连词'),
+            ('pos-interjection', 'interjection', '感叹词'),
+            ('pos-determiner', 'determiner', '限定词'),
+            ('pos-other', 'other', '其他');
+        """,
+        """
         CREATE TABLE IF NOT EXISTS senses (
             id TEXT PRIMARY KEY,
             form_id TEXT NOT NULL REFERENCES word_forms(id),
-            part_of_speech TEXT NOT NULL DEFAULT '',
+            pos_id TEXT NOT NULL REFERENCES parts_of_speech(id),
             sense_key TEXT NOT NULL DEFAULT '',
             domain TEXT NOT NULL DEFAULT '',
             gloss TEXT NOT NULL DEFAULT '',
-            UNIQUE(form_id, part_of_speech, sense_key, domain)
+            UNIQUE(form_id, pos_id, sense_key, domain)
         );
         """,
         """

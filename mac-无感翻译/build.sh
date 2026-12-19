@@ -31,6 +31,7 @@ swiftc -O \
   TranslateApp/Data/Repositories.swift \
   TranslateApp/Data/EventCollector.swift \
   TranslateApp/Data/DataLayer.swift \
+  TranslateApp/Data/KeychainStore.swift \
   -lsqlite3 \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
 

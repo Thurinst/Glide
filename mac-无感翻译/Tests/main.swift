@@ -147,5 +147,127 @@ do {
     check(false, "backup/restore threw: \(error)")
 }
 
+
+// ---- 补充核查测试（2026-12-20）----
+
+// POS 独立层：稳定 ID、名词/动词区分
+do {
+    let n = try lexicon.entry(form: "record", partOfSpeech: "noun")
+    let v = try lexicon.entry(form: "record", partOfSpeech: "verb")
+    check(n.posID == "pos-noun" && v.posID == "pos-verb", "POS stable ids")
+    check(n.senseID != v.senseID, "POS separates senses")
+} catch { check(false, "POS threw: \(error)") }
+
+// 四项隐私授权独立性
+do {
+    for key in ["context_read_enabled", "context_store_enabled",
+                "context_send_enabled", "memory_distill_enabled"] {
+        check(memory.boolPreference(key, default: false) == false, "privacy default off \(key)")
+    }
+    try memory.setPreference("context_read_enabled", "1")
+    check(memory.boolPreference("context_read_enabled", default: false) == true,
+          "privacy read on")
+    check(memory.boolPreference("context_send_enabled", default: false) == false,
+          "privacy send still off when read on")
+    check(memory.boolPreference("context_store_enabled", default: false) == false,
+          "privacy store still off when read on")
+    try memory.setPreference("context_read_enabled", "0")
+} catch { check(false, "privacy threw: \(error)") }
+
+// 缓存八要素逐项隔离
+do {
+    let base = CacheKeyParts(original: "charge", sourceLang: "en", targetLang: "zh",
+                             context: "battery", domain: "auto", mode: "standard",
+                             providerConfig: "ai:m1")
+    cache.put(base, result: "充电")
+    let variants: [(String, CacheKeyParts)] = [
+        ("original", CacheKeyParts(original: "charges", sourceLang: "en", targetLang: "zh", context: "battery", domain: "auto", mode: "standard", providerConfig: "ai:m1")),
+        ("direction", CacheKeyParts(original: "charge", sourceLang: "zh", targetLang: "en", context: "battery", domain: "auto", mode: "standard", providerConfig: "ai:m1")),
+        ("context", CacheKeyParts(original: "charge", sourceLang: "en", targetLang: "zh", context: "fee", domain: "auto", mode: "standard", providerConfig: "ai:m1")),
+        ("domain", CacheKeyParts(original: "charge", sourceLang: "en", targetLang: "zh", context: "battery", domain: "finance", mode: "standard", providerConfig: "ai:m1")),
+        ("mode", CacheKeyParts(original: "charge", sourceLang: "en", targetLang: "zh", context: "battery", domain: "auto", mode: "deep", providerConfig: "ai:m1")),
+        ("provider", CacheKeyParts(original: "charge", sourceLang: "en", targetLang: "zh", context: "battery", domain: "auto", mode: "standard", providerConfig: "ai:m2")),
+    ]
+    for (name, parts) in variants {
+        check(cache.get(parts) == nil, "cache isolated by \(name)")
+    }
+    // 记忆变更（memory_version）使缓存失效
+    _ = try memory.addMemory(kind: "preference", content: "charge 优先充电",
+                             trustLevel: "user_specified")
+    check(cache.get(base) == nil, "cache invalidated by memory change")
+} catch { check(false, "cache eight-factor threw: \(error)") }
+
+// 删除一致性：删记忆后记录消失、缓存失效、检索无命中
+do {
+    let parts = CacheKeyParts(original: "torque", sourceLang: "en", targetLang: "zh",
+                              context: "", domain: "auto", mode: "standard",
+                              providerConfig: "ai:m1")
+    cache.put(parts, result: "扭矩")
+    let id = try memory.addMemory(kind: "term-note", content: "torque=扭矩",
+                                  trustLevel: "user_specified")
+    check(cache.get(parts) == nil, "cache invalidated after memory add")
+    cache.put(parts, result: "扭矩")
+    check(try memory.deleteMemory(id: id), "delete memory verifiable")
+    check(memory.memories(kind: "term-note").isEmpty, "deleted memory not retrievable")
+    check(cache.get(parts) == nil, "cache invalidated after memory delete")
+} catch { check(false, "deletion consistency threw: \(error)") }
+
+// 迁移失败恢复：坏迁移抛错、原数据完好、备份存在、可恢复
+do {
+    let dir = tmp + "-mig"
+    let mdb = Database(path: dir + "/memory.db")
+    try mdb.open()
+    _ = try mdb.migrate(to: Schema.currentVersion, migrations: Schema.migrations)
+    _ = try mdb.execute("INSERT INTO meta(key, value) VALUES('probe', 'keep');")
+    var threw = false
+    var backupPath: String?
+    do {
+        backupPath = try mdb.migrate(to: Schema.currentVersion + 1,
+                                     migrations: [Schema.currentVersion + 1: ["THIS IS NOT SQL;"]])
+    } catch { threw = true }
+    check(threw, "bad migration throws")
+    let probe = try mdb.query("SELECT value FROM meta WHERE key = 'probe';")
+        .first?["value"]?.stringValue
+    check(probe == "keep", "data intact after failed migration")
+    check((try mdb.schemaVersion()) == Schema.currentVersion,
+          "schema version unchanged after failed migration")
+    let backups = DataLayer.latestBackup(in: dir)
+    check(backups != nil, "pre-migration backup exists")
+    if let backups {
+        try mdb.restore(from: backups)
+        check((try mdb.schemaVersion()) == Schema.currentVersion,
+              "restore from pre-migration backup ok")
+    }
+    _ = backupPath
+} catch { check(false, "migration failure threw: \(error)") }
+
+// API Key 迁移逻辑（假存储）：成功迁移、失败保留旧值、已存在不覆盖
+final class FakeStore: SecretStore {
+    var values: [String: String] = [:]
+    var failWrites = false
+    func read(account: String) -> String? { values[account] }
+    func write(account: String, value: String) -> Bool {
+        if failWrites { return false }
+        values[account] = value
+        return true
+    }
+    func delete(account: String) -> Bool { values[account] = nil; return true }
+}
+do {
+    let store = FakeStore()
+    check(SecretMigration.migrate(account: "apiKey", legacyValue: "sk-test",
+                                  store: store) == .migrated, "secret migrated")
+    check(store.read(account: "apiKey") == "sk-test", "secret readable after migration")
+    check(SecretMigration.migrate(account: "apiKey", legacyValue: "sk-other",
+                                  store: store) == .alreadyInKeychain,
+          "existing keychain value not overwritten")
+    let failing = FakeStore(); failing.failWrites = true
+    check(SecretMigration.migrate(account: "apiKey", legacyValue: "sk-test",
+                                  store: failing) == .migrationFailedKeptLegacy,
+          "failed migration keeps legacy")
+    check(SecretMigration.migrate(account: "apiKey", legacyValue: nil,
+                                  store: FakeStore()) == .empty, "empty legacy no-op")
+}
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

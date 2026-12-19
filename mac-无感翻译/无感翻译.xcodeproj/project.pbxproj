@@ -25,6 +25,13 @@
 		C196D34076F79687D765F822 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */; };
 		9644896FC1E920AC0A5CE169 /* Vision.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4015561E27C3B090AC796B90 /* Vision.framework */; };
 		7BF5A08012FE466F61EF80D8 /* ServiceManagement.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 92AE952BF1565FEB0E08FB62 /* ServiceManagement.framework */; };
+		E300C3DABECCE649F3D77B98 /* Database.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5427C5334CA6C47EA48EFD76 /* Database.swift */; };
+		0AAF557BACC899C23BF37B8F /* Schema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 075931CDF6CD6E87E7CBEF03 /* Schema.swift */; };
+		0BDA5AFEACE6526431D4255C /* Repositories.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D65F1515AC4E11C47B2ED4 /* Repositories.swift */; };
+		AFE413E21DA8D6AED2D7F1ED /* EventCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0DB945FC0A58529BB6A375 /* EventCollector.swift */; };
+		4205F2888D1E36F20CC11C75 /* DataLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E489BD63F496FC4B49712D3E /* DataLayer.swift */; };
+		0443B4224EC65287C985174C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C8013A0A078918BE40A29B1 /* KeychainStore.swift */; };
+		6693EE4F3BB4C257167353E1 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -59,6 +66,13 @@
 		CB21D9CA210D0D895EBD1CCC /* icon_256x256@2x.png.b64 */ = {isa = PBXFileReference; lastKnownFileType = text; path = "icon_256x256@2x.png.b64"; sourceTree = "<group>"; };
 		4C94CEFF773DAF815A59BB7D /* icon_512x512.png.b64 */ = {isa = PBXFileReference; lastKnownFileType = text; path = icon_512x512.png.b64; sourceTree = "<group>"; };
 		71E3201682F53A634A8627D2 /* icon_512x512@2x.png.b64 */ = {isa = PBXFileReference; lastKnownFileType = text; path = "icon_512x512@2x.png.b64"; sourceTree = "<group>"; };
+		5427C5334CA6C47EA48EFD76 /* Database.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Database.swift; sourceTree = "<group>"; };
+		075931CDF6CD6E87E7CBEF03 /* Schema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Schema.swift; sourceTree = "<group>"; };
+		60D65F1515AC4E11C47B2ED4 /* Repositories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Repositories.swift; sourceTree = "<group>"; };
+		2B0DB945FC0A58529BB6A375 /* EventCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventCollector.swift; sourceTree = "<group>"; };
+		E489BD63F496FC4B49712D3E /* DataLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataLayer.swift; sourceTree = "<group>"; };
+		4C8013A0A078918BE40A29B1 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -70,6 +84,7 @@
 				0462C52D1BCA725722877094 /* AVFoundation.framework in Frameworks */,
 				9644896FC1E920AC0A5CE169 /* Vision.framework in Frameworks */,
 				7BF5A08012FE466F61EF80D8 /* ServiceManagement.framework in Frameworks */,
+				6693EE4F3BB4C257167353E1 /* libsqlite3.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,9 +155,23 @@
 				48B91049A2E3EB6C48DD5AB1 /* AVFoundation.framework */,
 				4015561E27C3B090AC796B90 /* Vision.framework */,
 				92AE952BF1565FEB0E08FB62 /* ServiceManagement.framework */,
+				1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */,
 			);
 			name = Frameworks;
 			sourceTree = SDKROOT;
+		};
+		5CF70AA5B2654B314DE98AE9 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				5427C5334CA6C47EA48EFD76 /* Database.swift */,
+				075931CDF6CD6E87E7CBEF03 /* Schema.swift */,
+				60D65F1515AC4E11C47B2ED4 /* Repositories.swift */,
+				2B0DB945FC0A58529BB6A375 /* EventCollector.swift */,
+				E489BD63F496FC4B49712D3E /* DataLayer.swift */,
+				4C8013A0A078918BE40A29B1 /* KeychainStore.swift */,
+			);
+			path = Data;
+			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
@@ -263,6 +292,12 @@
 				52206318616623E7CC90DCC8 /* Updater.swift in Sources */,
 				61376DF5C8720E8DE29B7101 /* SpeechService.swift in Sources */,
 				C196D34076F79687D765F822 /* DesignSystem.swift in Sources */,
+				E300C3DABECCE649F3D77B98 /* Database.swift in Sources */,
+				0AAF557BACC899C23BF37B8F /* Schema.swift in Sources */,
+				0BDA5AFEACE6526431D4255C /* Repositories.swift in Sources */,
+				AFE413E21DA8D6AED2D7F1ED /* EventCollector.swift in Sources */,
+				4205F2888D1E36F20CC11C75 /* DataLayer.swift in Sources */,
+				0443B4224EC65287C985174C /* KeychainStore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -281,7 +316,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				LOCALIZATION_PREFS = "";
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -303,7 +338,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				LOCALIZATION_PREFS = "";
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;

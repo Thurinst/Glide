@@ -49,17 +49,45 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.string(forKey: "apiBaseURL") ?? "https://api.openai.com/v1" }
         set { d.set(newValue, forKey: "apiBaseURL") }
     }
+    /// API Key 存 Keychain；旧版 UserDefaults 明文读取时自动迁移并清理，
+    /// 迁移失败保留旧值继续可用，绝不因迁移丢 Key。
     var apiKey: String {
-        get { d.string(forKey: "apiKey") ?? "" }
-        set { d.set(newValue, forKey: "apiKey") }
+        get { secret(account: "apiKey", legacyKey: "apiKey") }
+        set { setSecret(account: "apiKey", legacyKey: "apiKey", value: newValue) }
     }
     var model: String {
         get { d.string(forKey: "model") ?? "gpt-4o-mini" }
         set { d.set(newValue, forKey: "model") }
     }
     var deepLKey: String {
-        get { d.string(forKey: "deepLKey") ?? "" }
-        set { d.set(newValue, forKey: "deepLKey") }
+        get { secret(account: "deepLKey", legacyKey: "deepLKey") }
+        set { setSecret(account: "deepLKey", legacyKey: "deepLKey", value: newValue) }
+    }
+
+    private func secret(account: String, legacyKey: String) -> String {
+        if let v = KeychainStore.shared.read(account: account), !v.isEmpty {
+            return v
+        }
+        let legacy = d.string(forKey: legacyKey)
+        switch SecretMigration.migrate(account: account, legacyValue: legacy,
+                                       store: KeychainStore.shared) {
+        case .migrated, .alreadyInKeychain:
+            d.removeObject(forKey: legacyKey)
+            return KeychainStore.shared.read(account: account) ?? legacy ?? ""
+        case .migrationFailedKeptLegacy:
+            return legacy ?? ""
+        case .empty:
+            return ""
+        }
+    }
+
+    private func setSecret(account: String, legacyKey: String, value: String) {
+        if KeychainStore.shared.write(account: account, value: value) {
+            d.removeObject(forKey: legacyKey)
+        } else {
+            // Keychain 写失败时回退旧存储，保证 Key 不丢
+            d.set(value, forKey: legacyKey)
+        }
     }
     var autoDetect: Bool {
         get { d.object(forKey: "autoDetect") as? Bool ?? true }

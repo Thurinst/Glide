@@ -39,6 +39,7 @@ final class MetaRepository {
 struct LexiconEntry {
     let lexemeID: String
     let formID: String
+    let posID: String
     let senseID: String
 }
 
@@ -68,20 +69,26 @@ final class LexiconRepository {
             let formID = try db.query(
                 "SELECT id FROM word_forms WHERE lexeme_id = ? AND form = ?;",
                 [.text(lexemeID), .text(formValue)]).first?["id"]?.stringValue ?? ""
+            // Part of Speech 独立成层：code 解析为稳定 pos_id，未知 code 建新行
+            _ = try db.execute(
+                "INSERT OR IGNORE INTO parts_of_speech(id, code, name) VALUES(?, ?, '');",
+                [.text(newID()), .text(partOfSpeech)])
+            let posID = try db.query("SELECT id FROM parts_of_speech WHERE code = ?;",
+                                     [.text(partOfSpeech)]).first?["id"]?.stringValue ?? "pos-empty"
             _ = try db.execute(
                 """
-                INSERT OR IGNORE INTO senses(id, form_id, part_of_speech, sense_key, domain)
+                INSERT OR IGNORE INTO senses(id, form_id, pos_id, sense_key, domain)
                 VALUES(?, ?, ?, ?, ?);
                 """,
-                [.text(newID()), .text(formID), .text(partOfSpeech), .text(senseKey), .text(domain)])
+                [.text(newID()), .text(formID), .text(posID), .text(senseKey), .text(domain)])
             let senseID = try db.query(
                 """
                 SELECT id FROM senses
-                WHERE form_id = ? AND part_of_speech = ? AND sense_key = ? AND domain = ?;
+                WHERE form_id = ? AND pos_id = ? AND sense_key = ? AND domain = ?;
                 """,
-                [.text(formID), .text(partOfSpeech), .text(senseKey), .text(domain)]
+                [.text(formID), .text(posID), .text(senseKey), .text(domain)]
             ).first?["id"]?.stringValue ?? ""
-            return LexiconEntry(lexemeID: lexemeID, formID: formID, senseID: senseID)
+            return LexiconEntry(lexemeID: lexemeID, formID: formID, posID: posID, senseID: senseID)
         }
     }
 
