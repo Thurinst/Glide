@@ -47,3 +47,15 @@ jobs:
           xcodebuild -list -project "无感翻译.xcodeproj"
           xcodebuild -project "无感翻译.xcodeproj" -scheme "无感翻译" -configuration Debug -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO build
           echo XCODE_BUILD_OK
+      - name: Build dev app package
+        run: |
+          cd "mac-无感翻译"
+          bash build.sh || true
+          ls -la
+          ditto -c -k --keepParent "无感翻译.app" "../Glide-dev-2.3.0.zip"
+          ls -la ../Glide-dev-2.3.0.zip
+      - name: Upload dev package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Glide-dev-2.3.0
+          path: Glide-dev-2.3.0.zip
