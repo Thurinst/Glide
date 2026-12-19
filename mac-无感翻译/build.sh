@@ -33,7 +33,7 @@ swiftc -O \
   TranslateApp/Data/DataLayer.swift \
   TranslateApp/Data/KeychainStore.swift \
   -lsqlite3 \
-  -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
+  -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo -framework Security
 
 cp Info.plist "$APP/Contents/Info.plist"
 echo "==> 完成：$APP"
