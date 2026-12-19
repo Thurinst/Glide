@@ -39,3 +39,10 @@ jobs:
             -lsqlite3 \
             -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
           echo BUILD_OK
+
+      - name: Build via Xcode project
+        run: |
+          cd "mac-无感翻译"
+          xcodebuild -list -project "无感翻译.xcodeproj"
+          xcodebuild -project "无感翻译.xcodeproj" -scheme "无感翻译" -configuration Debug -destination "platform=macOS" CODE_SIGNING_ALLOWED=NO build
+          echo XCODE_BUILD_OK
