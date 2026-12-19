@@ -1,0 +1,41 @@
+name: Data Layer Tests
+
+on:
+  push:
+    paths:
+      - "mac-无感翻译/**"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run data layer tests
+        run: bash "mac-无感翻译/Tests/run_tests.sh"
+      - name: Build Mac app (compile check)
+        run: |
+          cd "mac-无感翻译"
+          export MACOSX_DEPLOYMENT_TARGET=15.0
+          swiftc -O -o /tmp/Glide-check \
+            TranslateApp/main.swift \
+            TranslateApp/TranslationService.swift \
+            TranslateApp/SelectionMonitor.swift \
+            TranslateApp/PopupWindow.swift \
+            TranslateApp/SpeechService.swift \
+            TranslateApp/SettingsView.swift \
+            TranslateApp/HistoryStore.swift \
+            TranslateApp/HotkeyManager.swift \
+            TranslateApp/PopButton.swift \
+            TranslateApp/ScreenshotOCR.swift \
+            TranslateApp/DesignSystem.swift \
+            TranslateApp/MainWindow.swift \
+            TranslateApp/Updater.swift \
+            TranslateApp/Data/Database.swift \
+            TranslateApp/Data/Schema.swift \
+            TranslateApp/Data/Repositories.swift \
+            TranslateApp/Data/EventCollector.swift \
+            TranslateApp/Data/DataLayer.swift \
+            -lsqlite3 \
+            -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
+          echo BUILD_OK
