@@ -226,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func translateText(_ text: String, at point: NSPoint) {
         popButton.hide()
+        monitor.noteHandled(text)
         translateTask?.cancel()
         popup.show(original: text, near: point)
         let target = TranslationService.shared.targetLanguage(for: text)

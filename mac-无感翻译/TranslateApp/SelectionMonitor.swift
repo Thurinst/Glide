@@ -23,17 +23,18 @@ final class SelectionMonitor {
             self?.pendingFetch = nil
         }
         // 全局鼠标松开监听（需要辅助功能权限，否则拿不到选中文本）
-        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-            self?.handleMouseUp()
+        mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+            self?.handleMouseUp(event, allowClipboardFallback: true)
         }
-        // 也监听本 App 内的按下/松开，方便在设置窗口里测试（本 App 内只读 AX，不模拟 Cmd+C）
+        // 也监听本 App 内的按下/松开，方便在主窗口/设置里选词（本 App 内只读 AX，不模拟 Cmd+C）
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            self?.mouseDownPoint = NSEvent.mouseLocation
             self?.pendingFetch?.cancel()
             self?.pendingFetch = nil
             return event
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
-            self?.scheduleFetch(allowClipboardFallback: false)
+            self?.handleMouseUp(event, allowClipboardFallback: false)
             return event
         }
     }
@@ -47,24 +48,40 @@ final class SelectionMonitor {
         pendingFetch = nil
     }
 
-    private func handleMouseUp() {
+    private func handleMouseUp(_ event: NSEvent, allowClipboardFallback: Bool) {
         guard TranslateSettings.shared.autoTranslateOnSelect else { return }
-        // 拖拽选词：按下后移动超过 5pt 才算拖拽；单纯点一下不走 Cmd+C 兜底
+        // 选词动作分两类，可分别开关：
+        // 拖拽划词：按下后移动超过 5pt，或 Shift+点击扩选；
+        // 双击/三击选词：没有拖拽位移，但同样是明确的选词动作。
+        // 两类都允许 Cmd+C 兜底：有些 App（网页类编辑器等）AX 读不到选区，
+        // 只靠 AX 时双击永远不出按钮；双击文件名走兜底会被文件链接过滤拦下。
+        // 单纯点一下不读选区，只清去重记录，避免点文件名、点空白处误翻译，
+        // 也让同一段文字之后能重新选中。
         let up = NSEvent.mouseLocation
         let dx = up.x - mouseDownPoint.x
         let dy = up.y - mouseDownPoint.y
-        let dragged = (dx * dx + dy * dy) >= 25
-        scheduleFetch(allowClipboardFallback: dragged)
+        let dragged = (dx * dx + dy * dy) >= 25 || event.modifierFlags.contains(.shift)
+        let multiClick = event.clickCount >= 2
+        let s = TranslateSettings.shared
+        if (dragged && s.dragSelectEnabled) || (multiClick && s.doubleClickSelectEnabled) {
+            scheduleFetch(allowClipboardFallback: allowClipboardFallback)
+        } else {
+            lastText = ""
+        }
     }
 
     /// 松开后 0.15s 再读选区，给目标 App 更新选区的时间。
     /// 连续松开（双击选词、快速重选）只保留最后一次的读取，
     /// 旧的读取若照常执行，可能读到中间状态或覆盖新选择。
+    /// 记下松开时的前台 App：读取前若已切换到别的 App（如双击文件打开了新 App），
+    /// 这次选词意图已失效，放弃读取，避免把 Cmd+C 发到新 App 里。
     private func scheduleFetch(allowClipboardFallback: Bool) {
         pendingFetch?.cancel()
+        let expectedBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let item = DispatchWorkItem { [weak self] in
             self?.pendingFetch = nil
-            self?.fetchSelectedText(allowClipboardFallback: allowClipboardFallback)
+            self?.fetchSelectedText(allowClipboardFallback: allowClipboardFallback,
+                                    expectedBundleID: expectedBundleID)
         }
         pendingFetch = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
@@ -75,7 +92,19 @@ final class SelectionMonitor {
         fetchSelectedText(forceClipboardFallback: true)
     }
 
-    private func fetchSelectedText(forceClipboardFallback: Bool = false, allowClipboardFallback: Bool = true) {
+    /// 某段文字已经进入翻译（点「译」按钮、快捷键、复制触发）时记下，
+    /// 防止紧接着的选区读取把同一段文字再送一遍、按钮重复出现。
+    func noteHandled(_ text: String) {
+        lastText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        lastDeliverTime = Date()
+    }
+
+    private func fetchSelectedText(forceClipboardFallback: Bool = false, allowClipboardFallback: Bool = true,
+                                   expectedBundleID: String? = nil) {
+        if let expectedBundleID,
+           NSWorkspace.shared.frontmostApplication?.bundleIdentifier != expectedBundleID {
+            return
+        }
         let mouse = NSEvent.mouseLocation
         if let text = axSelectedText(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             deliver(text, at: mouse)

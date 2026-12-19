@@ -74,6 +74,16 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "autoTranslateOnSelect") as? Bool ?? true }
         set { d.set(newValue, forKey: "autoTranslateOnSelect") }
     }
+    /// 拖拽划词选中时翻译（默认开，可单独关；受划词总开关控制）
+    var dragSelectEnabled: Bool {
+        get { d.object(forKey: "dragSelectEnabled") as? Bool ?? true }
+        set { d.set(newValue, forKey: "dragSelectEnabled") }
+    }
+    /// 双击/三击选中时翻译（默认开，可单独关；受划词总开关控制）
+    var doubleClickSelectEnabled: Bool {
+        get { d.object(forKey: "doubleClickSelectEnabled") as? Bool ?? true }
+        set { d.set(newValue, forKey: "doubleClickSelectEnabled") }
+    }
     var showOriginal: Bool {
         get { d.object(forKey: "showOriginal") as? Bool ?? true }
         set { d.set(newValue, forKey: "showOriginal") }

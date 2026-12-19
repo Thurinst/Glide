@@ -60,7 +60,9 @@ final class SettingsWindowController: NSWindowController {
     // MARK: 通用
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let autoUpdateCheck = NSButton(checkboxWithTitle: "启动时自动检查更新", target: nil, action: nil)
-    private let autoCheck = NSButton(checkboxWithTitle: "划词后自动翻译（鼠标松开即弹）", target: nil, action: nil)
+    private let autoCheck = NSButton(checkboxWithTitle: "划词翻译总开关（关掉则拖拽和双击选中都不翻译）", target: nil, action: nil)
+    private let dragSelectCheck = NSButton(checkboxWithTitle: "拖拽划词选中时翻译（关掉则拖拽选中不翻译）", target: nil, action: nil)
+    private let doubleClickSelectCheck = NSButton(checkboxWithTitle: "双击选中时翻译：双击/三击选词也出「译」图标（关掉则双击选中不翻译）", target: nil, action: nil)
     private let popButtonCheck = NSButton(checkboxWithTitle: "点击「译」图标才翻译：划词后只显示小「译」图标，点一下才翻译（关掉则划词自动弹翻译）", target: nil, action: nil)
     private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
     private let clipboardWatchCheck = NSButton(checkboxWithTitle: "复制翻译：复制文字后自动翻译出悬浮窗（关掉则复制不翻译）", target: nil, action: nil)
@@ -152,7 +154,7 @@ final class SettingsWindowController: NSWindowController {
         guard let content = window?.contentView else { return }
 
         // ---- 通用 ----
-        for check in [launchCheck, autoUpdateCheck, autoCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
+        for check in [launchCheck, autoUpdateCheck, autoCheck, dragSelectCheck, doubleClickSelectCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
             check.target = self
             check.action = #selector(saveAll)
         }
@@ -161,6 +163,8 @@ final class SettingsWindowController: NSWindowController {
             launchCheck,
             autoUpdateCheck,
             autoCheck,
+            dragSelectCheck,
+            doubleClickSelectCheck,
             popButtonCheck,
             recordHistoryCheck,
             clipboardWatchCheck,
@@ -276,6 +280,8 @@ final class SettingsWindowController: NSWindowController {
         launchCheck.state = s.launchAtLogin ? .on : .off
         autoUpdateCheck.state = s.autoCheckForUpdates ? .on : .off
         autoCheck.state = s.autoTranslateOnSelect ? .on : .off
+        dragSelectCheck.state = s.dragSelectEnabled ? .on : .off
+        doubleClickSelectCheck.state = s.doubleClickSelectEnabled ? .on : .off
         popButtonCheck.state = s.showPopButton ? .on : .off
         recordHistoryCheck.state = s.recordSelectionHistory ? .on : .off
         clipboardWatchCheck.state = s.clipboardWatch ? .on : .off
@@ -318,6 +324,8 @@ final class SettingsWindowController: NSWindowController {
         s.launchAtLogin = launchCheck.state == .on
         s.autoCheckForUpdates = autoUpdateCheck.state == .on
         s.autoTranslateOnSelect = autoCheck.state == .on
+        s.dragSelectEnabled = dragSelectCheck.state == .on
+        s.doubleClickSelectEnabled = doubleClickSelectCheck.state == .on
         s.showPopButton = popButtonCheck.state == .on
         s.recordSelectionHistory = recordHistoryCheck.state == .on
         s.clipboardWatch = clipboardWatchCheck.state == .on
