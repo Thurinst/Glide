@@ -41,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.onSelectedText = { [weak self] text, point in
             self?.handleSelection(text, at: point)
         }
+        // 模拟复制结束后同步剪贴板监听计数，避免复制翻译被自己触发
+        monitor.onClipboardSettled = { [weak self] in
+            self?.lastClipboardChangeCount = NSPasteboard.general.changeCount
+        }
         monitor.start()
 
         // 右键一出菜单就自动隐藏翻译弹窗和小「译」图标
@@ -297,6 +301,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func checkClipboard() {
         guard TranslateSettings.shared.clipboardWatch else { return }
         let pb = NSPasteboard.general
+        // 模拟复制进行中：只同步计数，不触发复制翻译
+        if monitor.isCopyingSelection {
+            lastClipboardChangeCount = pb.changeCount
+            return
+        }
         guard pb.changeCount != lastClipboardChangeCount else { return }
         lastClipboardChangeCount = pb.changeCount
         guard let s = pb.string(forType: .string) else { return }

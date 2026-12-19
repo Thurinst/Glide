@@ -7,6 +7,10 @@ import ApplicationServices
 /// 避免把文件名、文件路径或别处残留的选中文字当成划词翻译。
 final class SelectionMonitor {
     var onSelectedText: ((String, NSPoint) -> Void)?
+    /// 模拟 Cmd+C 结束后通知外部同步剪贴板监听的 changeCount，
+    /// 避免「复制翻译」把我们自己复制/恢复的内容当成用户复制再触发一次
+    var onClipboardSettled: (() -> Void)?
+    var isCopyingSelection: Bool { clipboardFallbackInFlight }
     private var mouseMonitor: Any?
     private var mouseDownMonitor: Any?
     private var mouseDownPoint: NSPoint = .zero
@@ -64,7 +68,10 @@ final class SelectionMonitor {
         let multiClick = event.clickCount >= 2
         let s = TranslateSettings.shared
         if (dragged && s.dragSelectEnabled) || (multiClick && s.doubleClickSelectEnabled) {
-            scheduleFetch(allowClipboardFallback: allowClipboardFallback)
+            // 双击选词用复制通道核对选区：有些 App（如 WorkBuddy）的 AX 选区位置偏一格，
+            // 读出来会带上前面的标点、丢掉最后一个字母，复制结果才是真实选区
+            scheduleFetch(allowClipboardFallback: allowClipboardFallback,
+                          verifyWithClipboard: multiClick && !dragged)
         } else {
             lastText = ""
         }
@@ -75,13 +82,14 @@ final class SelectionMonitor {
     /// 旧的读取若照常执行，可能读到中间状态或覆盖新选择。
     /// 记下松开时的前台 App：读取前若已切换到别的 App（如双击文件打开了新 App），
     /// 这次选词意图已失效，放弃读取，避免把 Cmd+C 发到新 App 里。
-    private func scheduleFetch(allowClipboardFallback: Bool) {
+    private func scheduleFetch(allowClipboardFallback: Bool, verifyWithClipboard: Bool = false) {
         pendingFetch?.cancel()
         let expectedBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let item = DispatchWorkItem { [weak self] in
             self?.pendingFetch = nil
             self?.fetchSelectedText(allowClipboardFallback: allowClipboardFallback,
-                                    expectedBundleID: expectedBundleID)
+                                    expectedBundleID: expectedBundleID,
+                                    verifyWithClipboard: verifyWithClipboard)
         }
         pendingFetch = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
@@ -100,14 +108,21 @@ final class SelectionMonitor {
     }
 
     private func fetchSelectedText(forceClipboardFallback: Bool = false, allowClipboardFallback: Bool = true,
-                                   expectedBundleID: String? = nil) {
+                                   expectedBundleID: String? = nil, verifyWithClipboard: Bool = false) {
         if let expectedBundleID,
            NSWorkspace.shared.frontmostApplication?.bundleIdentifier != expectedBundleID {
             return
         }
         let mouse = NSEvent.mouseLocation
         if let text = axSelectedText(), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            deliver(text, at: mouse)
+            // 双击选词、或 AX 文字以空格/标点开头（选区错位一格的典型样子，如「，CarPla」）时，
+            // 用复制结果核对：一致恢复原剪贴板，不一致以复制结果为准
+            if allowClipboardFallback && shouldUseClipboardFallback()
+                && (verifyWithClipboard || Self.looksShifted(text)) {
+                clipboardFallback(at: mouse, axText: text)
+            } else {
+                deliver(text, at: mouse)
+            }
             return
         }
         if forceClipboardFallback || (allowClipboardFallback && shouldUseClipboardFallback()) {
@@ -178,8 +193,14 @@ final class SelectionMonitor {
         return UserDefaults.standard.object(forKey: "clipboardFallback") as? Bool ?? true
     }
 
-    private func clipboardFallback(at point: NSPoint) {
-        guard !clipboardFallbackInFlight else { return }
+    /// axText 非 nil 时是核对模式：AX 已读到文字，用复制结果验证。
+    /// 一致则恢复原剪贴板、用 AX 文字；不一致以复制结果为准（留在剪贴板）；
+    /// 复制失败或被过滤则恢复原剪贴板、退回 AX 文字。
+    private func clipboardFallback(at point: NSPoint, axText: String? = nil) {
+        guard !clipboardFallbackInFlight else {
+            if let axText { deliver(axText, at: point) }
+            return
+        }
         clipboardFallbackInFlight = true
         let pb = NSPasteboard.general
         let oldItems = pb.pasteboardItems?.compactMap { $0.string(forType: .string) }
@@ -195,44 +216,67 @@ final class SelectionMonitor {
         keyUp?.post(tap: .cghidEventTap)
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            defer { self?.clipboardFallbackInFlight = false }
+            guard let self else { return }
+            defer {
+                self.clipboardFallbackInFlight = false
+                self.onClipboardSettled?()
+            }
+            func restoreOldClipboard() {
+                if let old = oldItems?.first {
+                    pb.clearContents()
+                    pb.setString(old, forType: .string)
+                }
+            }
+            // 复制没拿到可用文字（没复制到、文件拷贝、像文件路径、像网址）：
+            // 恢复旧剪贴板；核对模式退回 AX 文字，纯兜底模式直接放弃
+            func giveUp() {
+                restoreOldClipboard()
+                if let axText { self.deliver(axText, at: point) }
+            }
             guard pb.changeCount != oldChangeCount,
                   let s = pb.string(forType: .string),
                   !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                // 没复制到新内容，把旧剪贴板恢复
-                if let old = oldItems?.first {
-                    pb.clearContents()
-                    pb.setString(old, forType: .string)
-                }
+                giveUp()
                 return
             }
-            // 文件拷贝不是文字：剪贴板里有文件 URL 说明刚才是复制了文件/点中了文件名，跳过并恢复
+            // 文件拷贝不是文字：剪贴板里有文件 URL 说明刚才是复制了文件/点中了文件名
             if let types = pb.types, types.contains(.fileURL) {
-                if let old = oldItems?.first {
-                    pb.clearContents()
-                    pb.setString(old, forType: .string)
-                }
+                giveUp()
                 return
             }
             // 像文件路径的字串也不翻译（如 /Users/xxx/xxx.png、xxx.dmg）
             if Self.isFilePathLike(s) {
-                if let old = oldItems?.first {
-                    pb.clearContents()
-                    pb.setString(old, forType: .string)
-                }
+                giveUp()
                 return
             }
-            // 像网址的字串也不翻译（如 https://...、www.xxx.com、xxx.com），恢复旧剪贴板
+            // 像网址的字串也不翻译（如 https://...、www.xxx.com、xxx.com）
             if Self.isURLLike(s) {
-                if let old = oldItems?.first {
-                    pb.clearContents()
-                    pb.setString(old, forType: .string)
-                }
+                giveUp()
                 return
             }
-            // 复制成功：剪贴板就留着新内容（用户刚按了复制，符合直觉），直接翻译
-            self?.deliver(s, at: point)
+            if let axText {
+                let copied = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                let ax = axText.trimmingCharacters(in: .whitespacesAndNewlines)
+                if copied == ax {
+                    // 核对一致：恢复原剪贴板，不打扰用户
+                    restoreOldClipboard()
+                    self.deliver(axText, at: point)
+                } else {
+                    // AX 读偏了：以复制结果为准，剪贴板留着真实选区
+                    self.deliver(s, at: point)
+                }
+            } else {
+                // 复制成功：剪贴板就留着新内容（用户刚按了复制，符合直觉），直接翻译
+                self.deliver(s, at: point)
+            }
         }
+    }
+
+    /// AX 文字以空格或标点开头，是选区位置偏一格的典型样子
+    /// （如选中 CarPlay 读成「，CarPla」、选中 ASPICE 读成「 ASPIC」）
+    private static func looksShifted(_ s: String) -> Bool {
+        guard let first = s.first else { return false }
+        return first.isWhitespace || first.isPunctuation
     }
 
     /// 像网址的字串：带协议头的完整网址、www. 开头、或裸域名（有点、有 TLD、中间无空格）
