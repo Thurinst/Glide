@@ -63,15 +63,18 @@ Markdown 摘要与检索索引目前尚不存在（Phase 4 记忆中心/导出�
 「cache invalidated after memory delete」。
 
 ### 4.3 API Key 安全迁移
-Data/KeychainStore.swift：KeychainStore（SecItem 通用密码，service=com.pudding.wuganfanyi）、
-SecretMigration.migrate（写入后回读一致才算成功）。
-TranslationService.swift `TranslateSettings.secret/saveSecret`：读时 Keychain 优先；
-旧 UserDefaults 明文存在则迁移，迁移成功并回读验证后才 removeObject 清旧值，
-迁移失败保留旧明文继续用；写入只走 Keychain，失败返回明确失败状态、
-保留原有凭据、不回退明文存储。apiKey/deepLKey 属性只读，
-写入统一走 saveAPIKey/saveDeepLKey 并处理结果。
-测试（假存储）：「secret migrated」「existing keychain value not overwritten」
-「failed migration keeps legacy」「empty legacy no-op」。真机 Keychain 行为尚未测试。
+Data/KeychainStore.swift：KeychainStore（SecItem 通用密码，service=com.pudding.wuganfanyi）；
+SecretReadResult 三态（found / notFound / failed(OSStatus)）严格区分
+errSecItemNotFound 与其他读取错误；SecretMigration.save 返回 SaveResult 五态
+（success / writeFailed / readbackMismatchRolledBack /
+readbackMismatchRollbackFailed / readFailed）。
+保存前先 readResult 明确旧凭据状态，读取失败直接中止（readFailed）、
+旧凭据不被修改；写入后回读一致才成功，回读不一致尝试恢复原凭据并验证，
+恢复失败明确报告。migrate 读取失败保留旧明文；迁移成功并回读验证后
+才 removeObject 清旧明文。写入只走 Keychain，不回退明文存储。
+apiKey/deepLKey 属性只读，写入统一走 saveAPIKey/saveDeepLKey 并处理结果。
+测试：假存储覆盖迁移、保存、回滚、读取状态区分，CI 运行 #13 共 74 项 PASS
+（见附录五）。真机 Keychain 行为尚未测试。
 
 ### 4.4 行为事件
 EventCollector.swift：BehaviorEvent.id 为 UUID，write() 用 INSERT OR IGNORE
