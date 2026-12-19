@@ -298,3 +298,32 @@ Tests/main.swift 新增 5 项，CI 运行 #10（提交 e44da49）全部通过，
   BUILD_OK 与 XCODE_BUILD_OK 均出现。
 - 阶段状态不变：Phase 2 代码级验收基本通过、真机验收待完成（四项强制门槛）；
   Phase 3 不启动，2.3.0 不发布。不得宣称 Phase 2 完全验收通过。
+
+---
+
+# 附录四：回读验证失败的凭据保护（2026-12-20）
+
+问题：原 save 先写后回读，回读不一致返回失败时原 Key 可能已被覆盖。
+修复（提交 92df842）：SecretMigration.save 改四态结果，保存前保留原凭据，
+回读不一致尝试恢复；迁移复用同一语义。失败严格区分，不再统一声称旧凭据保留：
+
+| 状态 | 含义 | 原凭据 |
+|---|---|---|
+| success | 写入并回读一致 | 已更新为新 Key |
+| writeFailed | Keychain 写入未成功 | 未被覆盖，保持不变 |
+| readbackMismatchRolledBack | 写入后回读不一致，已恢复 | 恢复为原 Key |
+| readbackMismatchRollbackFailed | 回读不一致且恢复失败 | 可能已被覆盖，明确报告，UI 提示重新填写 |
+
+实现位置：KeychainStore.swift SecretMigration.save/SaveResult；
+TranslationService.swift saveSecret/saveAPIKey/saveDeepLKey 返回 SaveResult；
+SettingsView.saveAll 按状态分别提示。绝不先删后写，不回退明文。
+
+新增测试（Tests/main.swift）与实际结果：CI 运行 #12（提交 92df842）
+69 项 PASS、ALL PASS，BUILD_OK 与 XCODE_BUILD_OK 均出现：
+- PASS readback mismatch rolled back
+- PASS old credential restored after readback mismatch
+- PASS rollback failure explicitly reported
+（另有既有 readback mismatch save fails 更新为回滚语义断言。）
+
+阶段状态不变：Phase 2 代码级验收基本通过、真机验收待完成；
+四项真机门槛保留；Phase 3 不启动，2.3.0 不发布。
