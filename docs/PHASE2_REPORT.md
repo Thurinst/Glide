@@ -140,3 +140,99 @@ CI：.github/workflows/test.yml，macos-15。最新运行 Data Layer Tests #9
 2. 真机装 2.3.0 开发包回归现有功能（划词/历史/朗读/快捷键/更新）。
 3. Phase 4 实现 Markdown/索引时，删除一致性同步覆盖并补测试（预登记）。
 4. 上述通过后才进入 Phase 3 核心翻译；2.3.0 发布仍等实质成果与用户确认。
+
+---
+
+# 附录：最后一轮代码级验收核查（2026-12-20）
+
+核查方法：实际 DDL 在 sqlite3 执行、源码 grep 证据、CI 运行记录。
+静态检查与测试通过严格区分；未执行项标注尚未测试。
+
+## A. Schema 核查（实测）
+
+- Schema.swift DDL 实跑：**18 张表**：behavior_events、context_instances、
+  corrections、domains、glossary、lexemes、memory_candidates、memory_records、
+  meta、parts_of_speech、senses、translation_cache、translation_history、
+  user_preferences、word_form_relations、word_forms、word_learning_status、
+  word_statistics。integrity_check = ok。
+- 索引 4 个：idx_events_type_time、idx_events_form、idx_history_created、idx_memory_kind
+  （另有主键/唯一约束自动索引）。
+- 五层独立实现（PRAGMA foreign_key_list 实测）：
+  lexemes(id PK, lemma UNIQUE) <- word_forms(lexeme_id FK)；
+  parts_of_speech(id PK, code UNIQUE，预置 11 行)；
+  senses(form_id FK, pos_id FK, UNIQUE(form_id,pos_id,sense_key,domain))；
+  context_instances(sense_id FK)。代码：Schema.swift v1 DDL；
+  LexiconRepository.entry()（Repositories.swift）解析/建行并返回稳定 ID。
+- 唯一约束：lexemes.lemma、word_forms(lexeme_id,form)、parts_of_speech.code、
+  senses 复合、glossary(term,domain)、translation_history.content_hash、
+  behavior_events.id 主键去重。
+
+## B. Personal Memory 链路（代码位置）
+
+- 写入：MemoryRepository.addMemory（Repositories.swift:239，三级 trust_level，
+  auto_inferred 同 kind+content 已有 user_specified 时拒绝覆盖）；
+  upsertGlossary:182、addCorrection:218（用户明确规则，递增版本计数）。
+- 候选与确认：addCandidate:291（pending）-> confirmCandidate:308
+  （转 user_confirmed 记忆 + 候选置 accepted）。
+- 检索：memories(kind:):260、glossary(term:domain:)、correction(for:)。
+- 删除：deleteMemory:282 删 SQLite 行 + 递增 memory_version 使缓存失效 + 回查验证。
+  Markdown 摘要与检索索引：源码无实现（grep 仅注释提及），属 Phase 4，
+  删除同步覆盖为 Phase 4 前置登记项——当前不冒充已处理。
+- 事实源：SQLite 为唯一事实源；Markdown 尚未生成，设计上仅为派生摘要
+  （docs/phase1/DATA_MODEL.md），不存在双写冲突。
+- 事件：EventCollector.write() INSERT OR IGNORE 幂等；record() 异步入队；
+  flushLocked 退避重试 3 次；recomputeStatistics() 全量重算；
+  occurred_at/recorded_at 分列；isValid 过滤。
+
+## C. Keychain 迁移调用路径
+
+TranslateSettings.apiKey/deepLKey（TranslationService.swift）
+-> secret(account:legacyKey:):66：KeychainStore.read 命中直接返回；
+未命中读 UserDefaults 旧值 -> SecretMigration.migrate（KeychainStore.swift:57，
+写入后回读一致才成功）-> 成功 removeObject 清旧值；失败保留旧值返回。
+setSecret:84：Keychain 写成功清旧值，失败回退 UserDefaults。
+KeychainStore：SecItem 通用密码，service=com.pudding.wuganfanyi，
+kSecAttrAccessibleAfterFirstUnlock。
+测试：假存储 4 项通过（migrated / not overwritten / failed keeps legacy / empty）。
+重启后读取、真机迁移与清理：**尚未测试**（需真机，Phase 3 强制前置）。
+
+## D. 缓存八要素
+
+CacheRepository.key(for:)（Repositories.swift）：[original, sourceLang, targetLang,
+context, domain, glossary_version, memory_version, mode, providerConfig]
+以 \u{1F} 连接 SHA256。逐项变异测试全部未命中旧缓存：
+original/direction/context/domain/mode/provider 六项变异 +
+glossary_version、memory_version 递增失效，均有对应 PASS 用例。
+
+## E. 架构与工程（grep 证据）
+
+- UI 绕过检查：TranslateApp/*.swift 无 Database/sqlite3/SQL 引用；
+  仅 main.swift:32 DataLayer.shared.start()、main.swift:238 recordQuery。
+- Xcode 工程：Data 六文件各有 PBXFileReference + PBXBuildFile（in Sources），
+  Data 组位于 TranslateApp 组下，libsqlite3.tbd 已链接，部署目标 15.0。
+- build.sh 含 Data 六文件与 -lsqlite3 -framework Security，与 Xcode 工程一致；
+  不存在仅脚本有效、Xcode 无法编译的情况（CI 双路验证，见 F）。
+
+## F. 测试与构建实际结果
+
+CI .github/workflows/test.yml，macos-15，运行 #9（提交 decd9cd）：
+- Run data layer tests：**58 PASS，ALL PASS**（Tests/main.swift，
+  check 断言 61 处含失败分支，实际执行通过 58 项）
+- Build Mac app (compile check)：BUILD_OK
+- Build via Xcode project：BUILD SUCCEEDED，XCODE_BUILD_OK
+
+通过 58 / 失败 0 / 尚未测试：真机回归、真机 Keychain、真实多版本升级迁移、
+事件延迟真机影响 / 暂缓：Markdown 与索引删除（未实现）、上下文采集行为
+（Phase 3）、Windows 与扩展（暂停跟进）。
+重点项覆盖：迁移失败恢复 5 项、备份恢复 3 项、history 重复导入 2 项、
+删除一致性 4 项、四隐私授权 7 项、缓存隔离及失效 10 项，均在 58 项内通过。
+
+## G. 验收判断
+
+代码级验收：**达到可验收状态**。架构、Schema、五层模型、事件、缓存、
+Keychain 迁移逻辑、双路构建均有代码与测试证据。
+进入 Phase 3 前必须解决（强制前置，未完成不得启动）：
+1. 真机 Keychain 迁移验证（不丢 Key、旧明文已清、重启可读、设置页可改）。
+2. 真机 2.3.0 开发包现有功能回归（划词/双击/历史/收藏/朗读/快捷键/更新）。
+3. Phase 4 实现 Markdown/索引时删除一致性同步覆盖（预登记）。
+未发布 2.3.0，未进入 Phase 3，等待用户验收确认。
