@@ -340,6 +340,8 @@ final class SettingsWindowController: NSWindowController {
             alert.messageText = "API Key 保存失败"
             if results.contains(.readbackMismatchRollbackFailed) {
                 alert.informativeText = "Keychain 回读验证失败且恢复原 Key 失败，原 Key 可能已被覆盖。请重新填写并保存。"
+            } else if results.contains(.readFailed) {
+                alert.informativeText = "无法读取 macOS Keychain 中原有 Key，已取消保存以免覆盖。请稍后重试。"
             } else if results.contains(.readbackMismatchRolledBack) {
                 alert.informativeText = "Keychain 回读验证失败，新 Key 未保存，已恢复原有 Key。请稍后重试。"
             } else {

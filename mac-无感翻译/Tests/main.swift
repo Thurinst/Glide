@@ -249,10 +249,12 @@ final class FakeStore: SecretStore {
     var corruptReads = false
     var corruptReadValues: Set<String> = []
     var failWriteValues: Set<String> = []
-    func read(account: String) -> String? {
-        guard let v = values[account] else { return nil }
-        if corruptReads || corruptReadValues.contains(v) { return v + "-corrupt" }
-        return v
+    var failReads = false
+    func readResult(account: String) -> SecretReadResult {
+        if failReads { return .failed(-25293) }
+        guard let v = values[account] else { return .notFound }
+        if corruptReads || corruptReadValues.contains(v) { return .found(v + "-corrupt") }
+        return .found(v)
     }
     func write(account: String, value: String) -> Bool {
         if failWrites || failWriteValues.contains(value) { return false }
@@ -334,6 +336,31 @@ do {
     let result2 = SecretMigration.save(account: "apiKey", value: "sk-new", store: store2)
     check(result2 == .readbackMismatchRollbackFailed,
           "rollback failure explicitly reported")
+}
+
+
+// 读取状态区分：不存在可保存 / 读取失败拒绝覆盖且不改旧凭据
+do {
+    let store = FakeStore()
+    check(SecretMigration.save(account: "apiKey", value: "sk-new", store: store) == .success,
+          "save ok when credential not found")
+    let store2 = FakeStore()
+    _ = SecretMigration.save(account: "apiKey", value: "sk-old", store: store2)
+    store2.failReads = true
+    check(SecretMigration.save(account: "apiKey", value: "sk-new", store: store2) == .readFailed,
+          "read failure refuses overwrite")
+    store2.failReads = false
+    check(store2.read(account: "apiKey") == "sk-old",
+          "old credential unmodified after read failure")
+    // 原本无凭据、回读不一致：删除新值并验证空状态
+    let store3 = FakeStore()
+    store3.corruptReadValues = ["sk-new"]
+    check(SecretMigration.save(account: "apiKey", value: "sk-new", store: store3)
+          == .readbackMismatchRolledBack,
+          "no prior credential readback mismatch rolled back")
+    store3.corruptReadValues = []
+    check(store3.readResult(account: "apiKey") == .notFound,
+          "empty state verified after rollback delete")
 }
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
