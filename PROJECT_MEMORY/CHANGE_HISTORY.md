@@ -15,3 +15,13 @@
   未随本次提交发布。
 - 测试：文档审查，无代码变更；现有功能未动。
 - 遗留：Phase 1 待用户审查确认；三件待确认事项见 DEVELOPMENT_STATUS.md。
+
+## 2026-12-19（PRD v1.0 Final，文档）
+
+- 原因：用户审查通过 PRD v1.0，补充七项工程约束后定稿。
+- 内容：记忆可信度三级与确认机制、隐私授权四分（上下文默认关）、删除一致性、
+  事件可靠性（唯一 ID 去重/聚合分离/可重算）、缓存隔离 Key、词汇五层模型、
+  App 与 Schema 版本独立；同步 DATA_MODEL、ARCHITECTURE、TEST_PLAN（新增约束测试）。
+- 涉及文件：docs/phase1/PRD.md、DATA_MODEL.md、ARCHITECTURE.md、TEST_PLAN.md。
+- 测试：文档审查，无代码变更。
+- 遗留：等待用户确认进入正式开发阶段（Phase 2）。
