@@ -54,3 +54,10 @@
 - 测试：CI Data Layer Tests #9 全绿：58 PASS、BUILD_OK、XCODE_BUILD_OK。
   期间失败三处（测试文件命名、Security 未链接、Data 组路径）均已修复复验。
 - 遗留：真机 Keychain 与真机回归未测，列 Phase 3 强制前置；等用户最终验收。
+
+## 2026-12-20（Keychain 降级修复，未发布）
+
+- 问题：setSecret 在 Keychain 写失败时回退 UserDefaults 明文。
+- 修复：只写 Keychain 并回读验证；失败返回错误、UI 提示、保留原凭据，
+  禁止明文回退（提交 e44da49）。新增 5 项测试，CI #10 共 63 PASS 双路构建通过。
+- 状态：Phase 2 代码级验收基本通过，真机验收待完成；Phase 3 不启动，2.3.0 不发布。

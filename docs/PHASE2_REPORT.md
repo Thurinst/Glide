@@ -236,3 +236,40 @@ Keychain 迁移逻辑、双路构建均有代码与测试证据。
 2. 真机 2.3.0 开发包现有功能回归（划词/双击/历史/收藏/朗读/快捷键/更新）。
 3. Phase 4 实现 Markdown/索引时删除一致性同步覆盖（预登记）。
 未发布 2.3.0，未进入 Phase 3，等待用户验收确认。
+
+---
+
+# 附录二：Keychain 写入失败降级修复（2026-12-20）
+
+阶段状态：Phase 2 代码级验收基本通过，等待真机验收；Phase 3 暂不启动；
+2.3.0 暂不发布。
+
+## 问题
+原 TranslateSettings.setSecret 在 Keychain 写入失败时回退 UserDefaults 明文，
+与 Keychain 安全设计目标冲突。
+
+## 修复（最小改动，提交 e44da49）
+- 正常写入：SecretMigration.save（KeychainStore.swift）只写 Keychain 并回读
+  验证；TranslateSettings.saveSecret 成功后才清旧明文。
+- 写入失败：返回 false，禁止静默回退明文；SettingsView.saveAll 弹
+  「API Key 保存失败」提示，输入框恢复为原有凭据；Keychain 旧值与旧明文均不动。
+- 旧 Key 迁移：仅迁移成功并回读一致后清理旧明文；迁移失败保留旧值继续可用，
+  不因 Keychain 暂时不可用丢失原有 Key。
+- 源码核查：已无任何把 API Key 写入 UserDefaults 的路径（grep 验证）。
+
+## 新增测试与实际结果
+Tests/main.swift 新增 5 项，CI 运行 #10（提交 e44da49）全部通过，
+总测试 58 -> 63 项 PASS、ALL PASS，BUILD_OK 与 XCODE_BUILD_OK 均出现：
+- PASS secret save ok
+- PASS secret saved value readable
+- PASS secret save failure reported
+- PASS old credential kept after save failure
+- PASS secret clear handled
+新凭据不落明文：save() 只操作 SecretStore 接口，构造上无明文写入路径，
+并经源码 grep 复核。
+
+## 真机验收强制门槛（未完成前不关闭 Phase 2、不启动 Phase 3）
+1. 旧 API Key 迁移、旧明文清理、重启后读取。
+2. 设置页面修改和保存 API Key（含失败提示）。
+3. 划词、双击、历史、收藏、朗读、快捷键、自动更新回归。
+4. 真实旧版本数据升级迁移。
