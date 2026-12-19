@@ -328,16 +328,23 @@ final class SettingsWindowController: NSWindowController {
         let s = TranslateSettings.shared
         s.engine = TranslateEngine.allCases[enginePopup.indexOfSelectedItem]
         s.apiBaseURL = apiBaseField.stringValue.trimmingCharacters(in: .whitespaces)
-        let apiKeyOK = s.saveAPIKey(apiKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        let apiKeyResult = s.saveAPIKey(apiKeyField.stringValue.trimmingCharacters(in: .whitespaces))
         s.model = modelField.stringValue.trimmingCharacters(in: .whitespaces)
-        let deepLKeyOK = s.saveDeepLKey(deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces))
-        if !apiKeyOK || !deepLKeyOK {
-            // Keychain 保存失败：不落明文，恢复输入框为原有凭据并提示用户
+        let deepLKeyResult = s.saveDeepLKey(deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        let results = [apiKeyResult, deepLKeyResult]
+        if results.contains(where: { $0 != .success }) {
+            // 保存失败：不落明文，恢复输入框并按失败类型如实提示
             apiKeyField.stringValue = s.apiKey
             deepLKeyField.stringValue = s.deepLKey
             let alert = NSAlert()
             alert.messageText = "API Key 保存失败"
-            alert.informativeText = "无法写入 macOS Keychain，新 Key 未保存，原有 Key 保持不变。请稍后重试。"
+            if results.contains(.readbackMismatchRollbackFailed) {
+                alert.informativeText = "Keychain 回读验证失败且恢复原 Key 失败，原 Key 可能已被覆盖。请重新填写并保存。"
+            } else if results.contains(.readbackMismatchRolledBack) {
+                alert.informativeText = "Keychain 回读验证失败，新 Key 未保存，已恢复原有 Key。请稍后重试。"
+            } else {
+                alert.informativeText = "无法写入 macOS Keychain，新 Key 未保存，原有 Key 保持不变。请稍后重试。"
+            }
             alert.runModal()
         }
         s.fixedTarget = targetPopup.indexOfSelectedItem == 0 ? "auto" : (targetPopup.indexOfSelectedItem == 1 ? "zh-CN" : "en")

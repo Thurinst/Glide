@@ -80,22 +80,23 @@ final class TranslateSettings: @unchecked Sendable {
     /// 保存新 Key：只写 Keychain 并回读验证。失败返回 false 供 UI 提示；
     /// 不回退 UserDefaults 明文，不动原有可用凭据（Keychain 旧值与旧明文均保留）。
     @discardableResult
-    func saveSecret(account: String, legacyKey: String, value: String) -> Bool {
-        guard SecretMigration.save(account: account, value: value,
-                                   store: KeychainStore.shared) else {
-            return false
+    func saveSecret(account: String, legacyKey: String,
+                    value: String) -> SecretMigration.SaveResult {
+        let result = SecretMigration.save(account: account, value: value,
+                                          store: KeychainStore.shared)
+        if result == .success {
+            d.removeObject(forKey: legacyKey)
         }
-        d.removeObject(forKey: legacyKey)
-        return true
+        return result
     }
 
     @discardableResult
-    func saveAPIKey(_ value: String) -> Bool {
+    func saveAPIKey(_ value: String) -> SecretMigration.SaveResult {
         saveSecret(account: "apiKey", legacyKey: "apiKey", value: value)
     }
 
     @discardableResult
-    func saveDeepLKey(_ value: String) -> Bool {
+    func saveDeepLKey(_ value: String) -> SecretMigration.SaveResult {
         saveSecret(account: "deepLKey", legacyKey: "deepLKey", value: value)
     }
     var autoDetect: Bool {

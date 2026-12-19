@@ -247,12 +247,15 @@ final class FakeStore: SecretStore {
     var failWrites = false
     var failDeletes = false
     var corruptReads = false
+    var corruptReadValues: Set<String> = []
+    var failWriteValues: Set<String> = []
     func read(account: String) -> String? {
         guard let v = values[account] else { return nil }
-        return corruptReads ? v + "-corrupt" : v
+        if corruptReads || corruptReadValues.contains(v) { return v + "-corrupt" }
+        return v
     }
     func write(account: String, value: String) -> Bool {
-        if failWrites { return false }
+        if failWrites || failWriteValues.contains(value) { return false }
         values[account] = value
         return true
     }
@@ -282,16 +285,16 @@ do {
 // Keychain 保存失败策略：不回退明文、保留原凭据
 do {
     let store = FakeStore()
-    check(SecretMigration.save(account: "apiKey", value: "sk-old", store: store),
+    check(SecretMigration.save(account: "apiKey", value: "sk-old", store: store) == .success,
           "secret save ok")
     check(store.read(account: "apiKey") == "sk-old", "secret saved value readable")
     store.failWrites = true
-    check(!SecretMigration.save(account: "apiKey", value: "sk-new", store: store),
+    check(SecretMigration.save(account: "apiKey", value: "sk-new", store: store) == .writeFailed,
           "secret save failure reported")
     check(store.read(account: "apiKey") == "sk-old",
           "old credential kept after save failure")
     // save() 只操作 SecretStore，无任何明文存储写入路径（由接口构造保证）
-    check(SecretMigration.save(account: "apiKey", value: "", store: store) == false
+    check(SecretMigration.save(account: "apiKey", value: "", store: store) == .writeFailed
           || store.read(account: "apiKey") == nil,
           "secret clear handled")
 }
@@ -301,15 +304,36 @@ do {
 do {
     let store = FakeStore()
     store.corruptReads = true
-    check(!SecretMigration.save(account: "apiKey", value: "sk-new", store: store),
+    check(SecretMigration.save(account: "apiKey", value: "sk-new", store: store) == .readbackMismatchRolledBack,
           "readback mismatch save fails")
     let store2 = FakeStore()
     _ = SecretMigration.save(account: "apiKey", value: "sk-old", store: store2)
     store2.failDeletes = true
-    check(!SecretMigration.save(account: "apiKey", value: "", store: store2),
+    check(SecretMigration.save(account: "apiKey", value: "", store: store2) == .writeFailed,
           "clear failure not reported as success")
     check(store2.read(account: "apiKey") == "sk-old",
           "credential kept after clear failure")
+}
+
+
+// 回读不一致回滚：旧凭据恢复 / 回滚失败明确报告
+do {
+    let store = FakeStore()
+    _ = SecretMigration.save(account: "apiKey", value: "sk-old", store: store)
+    store.corruptReadValues = ["sk-new"]
+    let result = SecretMigration.save(account: "apiKey", value: "sk-new", store: store)
+    check(result == .readbackMismatchRolledBack, "readback mismatch rolled back")
+    store.corruptReadValues = []
+    check(store.read(account: "apiKey") == "sk-old",
+          "old credential restored after readback mismatch")
+
+    let store2 = FakeStore()
+    _ = SecretMigration.save(account: "apiKey", value: "sk-old", store: store2)
+    store2.corruptReadValues = ["sk-new"]
+    store2.failWriteValues = ["sk-old"]
+    let result2 = SecretMigration.save(account: "apiKey", value: "sk-new", store: store2)
+    check(result2 == .readbackMismatchRollbackFailed,
+          "rollback failure explicitly reported")
 }
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
