@@ -192,11 +192,14 @@ TranslateSettings.apiKey/deepLKey（TranslationService.swift）
 -> secret(account:legacyKey:):66：KeychainStore.read 命中直接返回；
 未命中读 UserDefaults 旧值 -> SecretMigration.migrate（KeychainStore.swift:57，
 写入后回读一致才成功）-> 成功 removeObject 清旧值；失败保留旧值返回。
-saveSecret：Keychain 写入成功并回读验证后清旧明文；写入失败返回 false、
-保留原有凭据、不回退明文，SettingsView 提示用户保存失败。
+saveSecret 返回 SaveResult（success / writeFailed /
+readbackMismatchRolledBack / readbackMismatchRollbackFailed / readFailed）：
+保存前先以 readResult 明确旧凭据状态（found / notFound / failed），
+读取失败拒绝覆盖；写入成功并回读一致后清旧明文；回读不一致尝试回滚，
+回滚失败明确报告；不回退明文，SettingsView 按状态提示。
 KeychainStore：SecItem 通用密码，service=com.pudding.wuganfanyi，
-kSecAttrAccessibleAfterFirstUnlock。
-测试：假存储 4 项通过（migrated / not overwritten / failed keeps legacy / empty）。
+kSecAttrAccessibleAfterFirstUnlock；errSecItemNotFound 与其他 OSStatus 严格区分。
+测试：假存储覆盖迁移、保存、回滚、读取状态区分（名称与结果见附录二至五）。
 重启后读取、真机迁移与清理：**尚未测试**（需真机，Phase 3 强制前置）。
 
 ## D. 缓存八要素
@@ -242,7 +245,7 @@ Keychain 迁移逻辑、双路构建均有代码与测试证据。
 
 ---
 
-# 附录二：Keychain 写入失败降级修复（2026-12-20）
+# 附录二：Keychain 写入失败降级修复（2026-12-20，历史版本行为，后续见附录四、五）
 
 阶段状态：Phase 2 代码级验收基本通过，等待真机验收；Phase 3 暂不启动；
 2.3.0 暂不发布。
@@ -279,7 +282,7 @@ Tests/main.swift 新增 5 项，CI 运行 #10（提交 e44da49）全部通过，
 
 ---
 
-# 附录三：写入入口收口与报告一致性（2026-12-20）
+# 附录三：写入入口收口与报告一致性（2026-12-20，历史版本行为，后续见附录四、五）
 
 - 旧描述清理：第 4.3 节与附录 C 的「失败回退旧存储/UserDefaults」已改与
   当前代码一致。全文搜索 fallback/回退/UserDefaults/setSecret 复核：
@@ -301,7 +304,7 @@ Tests/main.swift 新增 5 项，CI 运行 #10（提交 e44da49）全部通过，
 
 ---
 
-# 附录四：回读验证失败的凭据保护（2026-12-20）
+# 附录四：回读验证失败的凭据保护（2026-12-20，历史版本行为，读取状态区分见附录五）
 
 问题：原 save 先写后回读，回读不一致返回失败时原 Key 可能已被覆盖。
 修复（提交 92df842）：SecretMigration.save 改四态结果，保存前保留原凭据，
@@ -327,3 +330,34 @@ SettingsView.saveAll 按状态分别提示。绝不先删后写，不回退明�
 
 阶段状态不变：Phase 2 代码级验收基本通过、真机验收待完成；
 四项真机门槛保留；Phase 3 不启动，2.3.0 不发布。
+
+---
+
+# 附录五：Keychain 读取状态区分（2026-12-20，当前实现）
+
+问题：原 read 返回 String?，把 errSecItemNotFound 与其他 Keychain 错误都转 nil，
+保存时可能把读取失败误判为无旧凭据。
+修复（提交 1ef6fbe）：
+- SecretReadResult 三态：found(String) / notFound / failed(OSStatus)；
+  KeychainStore.readResult 严格区分 errSecItemNotFound 与其他状态。
+- SecretMigration.save 保存前先 readResult：failed 直接返回 readFailed 终止，
+  旧凭据不被修改；只有明确 notFound 才走无凭据回滚路径；
+  已有凭据回读不一致尝试恢复，恢复失败返回 readbackMismatchRollbackFailed。
+- migrate 读取失败保留旧明文，不当作不存在。
+- SaveResult 现为五态：success / writeFailed / readbackMismatchRolledBack /
+  readbackMismatchRollbackFailed / readFailed。SettingsView 按状态分别提示。
+- 附录 C 过时描述已修正；附录二至四标记为历史版本行为。
+
+新增测试与实际结果：CI 运行 #13（提交 1ef6fbe，
+https://github.com/Thurinst/Glide/actions/runs/50525923079）
+74 项 PASS、ALL PASS，BUILD_OK 与 XCODE_BUILD_OK 均出现：
+- PASS save ok when credential not found
+- PASS read failure refuses overwrite
+- PASS old credential unmodified after read failure
+- PASS no prior credential readback mismatch rolled back
+- PASS empty state verified after rollback delete
+（原凭据存在时回滚成功/失败用例见附录四，仍在 74 项内通过。）
+
+仍未完成的真机验证（强制门槛）：旧 Key 迁移清理与重启读取；
+设置页修改 Key 含失败提示；现有功能回归；真实旧数据升级迁移。
+Phase 3 不启动，2.3.0 不发布，等待用户验收。
