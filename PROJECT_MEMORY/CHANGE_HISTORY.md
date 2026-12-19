@@ -25,3 +25,21 @@
 - 涉及文件：docs/phase1/PRD.md、DATA_MODEL.md、ARCHITECTURE.md、TEST_PLAN.md。
 - 测试：文档审查，无代码变更。
 - 遗留：等待用户确认进入正式开发阶段（Phase 2）。
+
+## 2026-12-20（Phase 2 基础架构，2.3.0 开发中，未发布）
+
+- 原因：用户确认进入正式开发阶段，Phase 2 只做基础架构。
+- 内容：新增 TranslateApp/Data/ 数据层（Database/Schema/Repositories/
+  EventCollector/DataLayer）：SQLite + Schema Version 管理、迁移前自动备份
+  与失败恢复、词汇五层模型、术语/纠错/偏好/记忆（三级可信度）存储接口、
+  行为事件唯一 ID 去重/异步写入/失败重试/聚合重算、八要素缓存隔离、
+  旧 history.json 幂等导入。main.swift 启动异步初始化数据层并记录查询事件，
+  失败降级不影响划词主流程。build.sh 加入数据层文件与 -lsqlite3。
+  新增 Tests/DataLayerTests.swift 与 run_tests.sh；CI 工作流 test.yml
+  在 macOS 上跑数据层测试与整包编译检查。
+- 涉及文件：mac-无感翻译/TranslateApp/Data/*.swift、Tests/*、main.swift、
+  SettingsView.swift（设置分组）、build.sh、Info.plist（2.3.0）。
+- 测试：Schema DDL 经 sqlite3 执行验证（16 表、去重、聚合、唯一约束、完整性）；
+  Swift 单元测试与整包编译由 CI 验证（结果见 docs/PHASE2_REPORT.md）。
+- 遗留：Phase 2 验收后暂停，等用户确认；API Key 入 Keychain 按路线图在
+  Phase 2 后段/Phase 3 前处理；xcodeproj 未同步新文件（build.sh 为准）。
