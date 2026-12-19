@@ -53,3 +53,42 @@ domains：id, name, is_custom, enabled。用户多选领域与自定义关键词
 schema_version 表管理版本；每次迁移写迁移脚本并在 TEST_PLAN 补兼容用例；
 导出为 zip（memory.db + Markdown 摘要 + glossary CSV）；导入校验版本后合并，
 冲突以用户明确数据（纠错/术语/偏好）优先。删除记忆须真删并可验证。
+
+
+## 工程约束补充（2026-12-19）
+
+### 记忆可信度
+memory_records 增加 trust_level（user_specified / user_confirmed / auto_inferred）、
+confidence、source_ref、history（修改历史 JSON）；memory_candidates 达到置信度
+或频率规则才可提炼为 auto_inferred 记忆；auto_inferred 永不覆盖 user_specified。
+用户可关闭自动提炼（user_preferences: auto_memory_enabled）。
+
+### 隐私授权
+user_preferences 独立键：context_read_enabled（默认关）、context_store_enabled、
+context_send_enabled、memory_distill_enabled。上下文实例仅在 read 开启时采集，
+仅在 store 开启时落库，仅在 send 开启时可进入第三方请求。
+
+### 删除一致性
+删除记忆：删 memory_records 行 → 重生成 Markdown 摘要 → 清相关缓存 →
+删检索索引条目 → 校验检索无命中。删除全部历史数据：另删 behavior_events、
+word_statistics、translation_history、translation_contexts。导出/备份文件
+不在删除范围内，UI 明确提示。
+
+### 事件可靠性
+behavior_events.id 为 UUID 唯一键，重复上报 INSERT OR IGNORE 去重；
+occurred_at（发生时间）与 recorded_at（入库时间）分列；聚合任务独立运行、
+失败可重试，word_statistics 可由事件全量重算；无效事件进日志不入统计。
+
+### 缓存隔离
+translation_cache：cache_key = hash(原文+语言方向+上下文+领域+术语库版本+
+个人记忆版本+模式+Provider/模型配置)；glossary_version 与 memory_version
+为单调递增计数，术语或记忆变更时递增，旧缓存自然失效。
+
+### 词汇模型
+lexemes（词条）→ word_forms（词形，含 test/testing 各自统计）→
+senses（词义，含词性）→ context_instances（上下文实例，关联历史与事件）。
+统计与记忆关联一律用稳定 ID（lexeme_id / form_id / sense_id）。
+
+### 版本独立
+schema_version 表独立于 App Version；迁移前备份 memory.db，
+兼容性检查失败或迁移失败时回滚备份并提示。
