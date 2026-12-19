@@ -43,3 +43,14 @@
   Swift 单元测试与整包编译由 CI 验证（结果见 docs/PHASE2_REPORT.md）。
 - 遗留：Phase 2 验收后暂停，等用户确认；API Key 入 Keychain 按路线图在
   Phase 2 后段/Phase 3 前处理；xcodeproj 未同步新文件（build.sh 为准）。
+
+## 2026-12-20（Phase 2 补充核查修正，未发布）
+
+- 原因：用户审阅报告后要求针对性核查，不推翻架构、不进 Phase 3。
+- 修正：表数量核实为 17（报告误写 16），补 parts_of_speech 独立表后 18 表，
+  senses.pos_id 外键，五层定义恢复；API Key 迁 Keychain（KeychainStore +
+  SecretMigration，失败保留旧值）；xcodeproj 补 Data 组/libsqlite3/部署目标 15.0；
+  测试扩至 58 项（迁移失败恢复、四隐私开关、缓存八要素、删除一致性、Key 迁移）。
+- 测试：CI Data Layer Tests #9 全绿：58 PASS、BUILD_OK、XCODE_BUILD_OK。
+  期间失败三处（测试文件命名、Security 未链接、Data 组路径）均已修复复验。
+- 遗留：真机 Keychain 与真机回归未测，列 Phase 3 强制前置；等用户最终验收。
