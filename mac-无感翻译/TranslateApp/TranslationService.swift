@@ -51,18 +51,14 @@ final class TranslateSettings: @unchecked Sendable {
     }
     /// API Key 存 Keychain；旧版 UserDefaults 明文读取时自动迁移并清理，
     /// 迁移失败保留旧值继续可用，绝不因迁移丢 Key。
-    var apiKey: String {
-        get { secret(account: "apiKey", legacyKey: "apiKey") }
-        set { setSecret(account: "apiKey", legacyKey: "apiKey", value: newValue) }
-    }
+    /// 只读；写入必须走 saveAPIKey 并处理成功/失败结果，禁止属性赋值静默保存。
+    var apiKey: String { secret(account: "apiKey", legacyKey: "apiKey") }
     var model: String {
         get { d.string(forKey: "model") ?? "gpt-4o-mini" }
         set { d.set(newValue, forKey: "model") }
     }
-    var deepLKey: String {
-        get { secret(account: "deepLKey", legacyKey: "deepLKey") }
-        set { setSecret(account: "deepLKey", legacyKey: "deepLKey", value: newValue) }
-    }
+    /// 只读；写入必须走 saveDeepLKey 并处理成功/失败结果。
+    var deepLKey: String { secret(account: "deepLKey", legacyKey: "deepLKey") }
 
     private func secret(account: String, legacyKey: String) -> String {
         if let v = KeychainStore.shared.read(account: account), !v.isEmpty {
@@ -91,10 +87,6 @@ final class TranslateSettings: @unchecked Sendable {
         }
         d.removeObject(forKey: legacyKey)
         return true
-    }
-
-    private func setSecret(account: String, legacyKey: String, value: String) {
-        _ = saveSecret(account: account, legacyKey: legacyKey, value: value)
     }
 
     @discardableResult

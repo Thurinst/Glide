@@ -245,13 +245,22 @@ do {
 final class FakeStore: SecretStore {
     var values: [String: String] = [:]
     var failWrites = false
-    func read(account: String) -> String? { values[account] }
+    var failDeletes = false
+    var corruptReads = false
+    func read(account: String) -> String? {
+        guard let v = values[account] else { return nil }
+        return corruptReads ? v + "-corrupt" : v
+    }
     func write(account: String, value: String) -> Bool {
         if failWrites { return false }
         values[account] = value
         return true
     }
-    func delete(account: String) -> Bool { values[account] = nil; return true }
+    func delete(account: String) -> Bool {
+        if failDeletes { return false }
+        values[account] = nil
+        return true
+    }
 }
 do {
     let store = FakeStore()
@@ -285,6 +294,22 @@ do {
     check(SecretMigration.save(account: "apiKey", value: "", store: store) == false
           || store.read(account: "apiKey") == nil,
           "secret clear handled")
+}
+
+
+// 回读不一致与清除失败
+do {
+    let store = FakeStore()
+    store.corruptReads = true
+    check(!SecretMigration.save(account: "apiKey", value: "sk-new", store: store),
+          "readback mismatch save fails")
+    let store2 = FakeStore()
+    _ = SecretMigration.save(account: "apiKey", value: "sk-old", store: store2)
+    store2.failDeletes = true
+    check(!SecretMigration.save(account: "apiKey", value: "", store: store2),
+          "clear failure not reported as success")
+    check(store2.read(account: "apiKey") == "sk-old",
+          "credential kept after clear failure")
 }
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
