@@ -339,7 +339,7 @@ final class TranslationService: @unchecked Sendable {
         let targetName = target == "en" ? "English" : "Simplified Chinese"
         let sourceName = source == "auto" ? "auto-detected language" : (source == "en" ? "English" : "Chinese")
         return try await openAIChat(
-            system: "You are a professional translator. Translate the user text from \(sourceName) into \(targetName). Return ONLY the translation, no explanation, no quotes, no pinyin. Preserve line breaks and formatting.",
+            system: "You are a professional translator. Translate the user text from \(sourceName) into \(targetName). Return ONLY the translation, no explanation, no quotes, no pinyin. Preserve line breaks and formatting. Keep acronyms, proper nouns, product and standard names, and code identifiers in their original form. If the entire input is a single acronym or abbreviation, do not translate it literally; return it in the form: ACRONYM (full form, brief meaning in \(targetName)). Prefer the technical or professional meaning of terms over everyday meanings.",
             user: text)
     }
 
