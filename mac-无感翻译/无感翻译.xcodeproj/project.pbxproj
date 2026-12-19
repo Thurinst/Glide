@@ -127,6 +127,7 @@
 			52AFE70F1A7412F456D6E320 /* Updater.swift */,
 			B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */,
 			F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */,
+			5CF70AA5B2654B314DE98AE9 /* Data */,
 			);
 			path = TranslateApp;
 			sourceTree = "<group>";
