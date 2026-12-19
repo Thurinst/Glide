@@ -26,6 +26,12 @@ swiftc -O \
   TranslateApp/DesignSystem.swift \
   TranslateApp/MainWindow.swift \
   TranslateApp/Updater.swift \
+  TranslateApp/Data/Database.swift \
+  TranslateApp/Data/Schema.swift \
+  TranslateApp/Data/Repositories.swift \
+  TranslateApp/Data/EventCollector.swift \
+  TranslateApp/Data/DataLayer.swift \
+  -lsqlite3 \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
 
 cp Info.plist "$APP/Contents/Info.plist"

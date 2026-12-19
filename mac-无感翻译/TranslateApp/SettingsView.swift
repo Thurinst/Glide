@@ -158,21 +158,32 @@ final class SettingsWindowController: NSWindowController {
             check.target = self
             check.action = #selector(saveAll)
         }
+        // 拖拽/双击是总开关的子项，缩进一层表示从属关系
+        func indented(_ view: NSView) -> NSView {
+            let spacer = NSView()
+            spacer.widthAnchor.constraint(equalToConstant: 18).isActive = true
+            let r = NSStackView(views: [spacer, view])
+            r.orientation = .horizontal
+            r.spacing = 0
+            r.alignment = .centerY
+            return r
+        }
         let generalTab = tabView(label: "通用", views: [
             sectionHeader("启动与行为"),
             launchCheck,
             autoUpdateCheck,
+            sectionHeader("划词触发"),
             autoCheck,
-            dragSelectCheck,
-            doubleClickSelectCheck,
+            indented(dragSelectCheck),
+            indented(doubleClickSelectCheck),
             popButtonCheck,
-            recordHistoryCheck,
             clipboardWatchCheck,
+            recordHistoryCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,
             showOriginalCheck,
             clipboardCheck,
-            hint("划词翻译需要辅助功能权限：系统设置 → 隐私与安全性 → 辅助功能，勾选「无感翻译」。"),
+            hint("划词翻译需要系统权限：系统设置 → 隐私与安全性 → 系统与应用保护覆盖，添加「无感翻译」并设为「始终允许」。"),
         ])
 
         // ---- 翻译服务 ----

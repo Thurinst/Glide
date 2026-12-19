@@ -1,0 +1,175 @@
+import Foundation
+
+/// 行为事件采集基础设施。
+/// 规则：唯一 ID 去重、异步写入不阻塞划词主流程、失败重试、无效事件过滤、
+/// 事件记录与统计聚合分离（聚合可重试、可由原始事件重算）。
+
+enum BehaviorEventType: String, CaseIterable {
+    case queryWord = "query_word"
+    case queryPhrase = "query_phrase"
+    case querySentence = "query_sentence"
+    case playOriginal = "play_original"
+    case playTranslation = "play_translation"
+    case expandDetail = "expand_detail"
+    case viewExample = "view_example"
+    case favorite = "favorite"
+    case unfavorite = "unfavorite"
+    case copy = "copy"
+    case correction = "correction"
+    case detailOpen = "detail_open"
+}
+
+struct BehaviorEvent {
+    let id: String
+    let type: BehaviorEventType
+    let text: String
+    let formID: String?
+    let senseID: String?
+    let domain: String
+    let sourceApp: String
+    let occurredAt: Date
+
+    init(id: String = UUID().uuidString, type: BehaviorEventType, text: String = "",
+         formID: String? = nil, senseID: String? = nil, domain: String = "",
+         sourceApp: String = "", occurredAt: Date = Date()) {
+        self.id = id
+        self.type = type
+        self.text = text
+        self.formID = formID
+        self.senseID = senseID
+        self.domain = domain
+        self.sourceApp = sourceApp
+        self.occurredAt = occurredAt
+    }
+
+    /// 无效事件过滤：空 ID、未来时间（容忍 5 分钟时钟偏差）、查询类事件无文本。
+    var isValid: Bool {
+        if id.isEmpty { return false }
+        if occurredAt.timeIntervalSinceNow > 300 { return false }
+        switch type {
+        case .queryWord, .queryPhrase, .querySentence:
+            return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        default:
+            return true
+        }
+    }
+}
+
+final class EventCollector {
+    private let db: Database
+    private let queue = DispatchQueue(label: "com.pudding.wuganfanyi.events")
+    private var pending: [BehaviorEvent] = []
+    private var flushing = false
+    /// 测试与诊断用：最近一次落库失败原因。
+    private(set) var lastError: String?
+
+    init(_ db: Database) { self.db = db }
+
+    /// 非阻塞上报：只入队，立即返回，绝不阻塞划词翻译主流程。
+    func record(_ event: BehaviorEvent) {
+        guard event.isValid else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.pending.append(event)
+            self.flushLocked()
+        }
+    }
+
+    /// 同步落库一批事件（测试与退出前刷盘用）。返回实际写入数（去重后）。
+    @discardableResult
+    func write(_ events: [BehaviorEvent]) throws -> Int {
+        var inserted = 0
+        let recordedAt = Date().timeIntervalSince1970
+        try db.transaction {
+            for e in events where e.isValid {
+                inserted += try db.execute(
+                    """
+                    INSERT OR IGNORE INTO behavior_events
+                    (id, type, text, form_id, sense_id, domain, source_app,
+                     occurred_at, recorded_at)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    [.text(e.id), .text(e.type.rawValue), .text(e.text),
+                     e.formID.map(DBValue.text) ?? .null,
+                     e.senseID.map(DBValue.text) ?? .null,
+                     .text(e.domain), .text(e.sourceApp),
+                     .double(e.occurredAt.timeIntervalSince1970),
+                     .double(recordedAt)])
+            }
+        }
+        return inserted
+    }
+
+    private func flushLocked(attempt: Int = 0) {
+        guard !flushing, !pending.isEmpty else { return }
+        flushing = true
+        let batch = pending
+        pending.removeAll()
+        do {
+            _ = try write(batch)
+            lastError = nil
+            flushing = false
+            if !pending.isEmpty { flushLocked() }
+        } catch {
+            lastError = "\(error)"
+            flushing = false
+            // 失败重试：事件放回队首，退避后重试，最多 3 次；仍失败保留待下次上报时再试
+            pending.insert(contentsOf: batch, at: 0)
+            if attempt < 3 {
+                let delay = pow(2.0, Double(attempt)) * 0.5
+                queue.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.flushLocked(attempt: attempt + 1)
+                }
+            }
+        }
+    }
+
+    /// 等待队列刷完（测试用）。
+    func flushAndWait(timeout: TimeInterval = 5) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            let done = queue.sync { pending.isEmpty && !flushing }
+            if done { return }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
+
+    // MARK: 聚合（与记录分离，可重试、可重算）
+
+    /// 由原始事件全量重算 word_statistics。聚合失败不影响事件本身。
+    func recomputeStatistics() throws {
+        try db.transaction {
+            _ = try db.execute("DELETE FROM word_statistics;")
+            _ = try db.execute(
+                """
+                INSERT INTO word_statistics
+                (form_id, query_count, play_original_count, play_translation_count,
+                 expand_count, example_count, copy_count, correction_count,
+                 first_query_at, last_query_at, updated_at)
+                SELECT form_id,
+                    SUM(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'play_original' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'play_translation' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'expand_detail' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'view_example' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'copy' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'correction' THEN 1 ELSE 0 END),
+                    MIN(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN occurred_at END),
+                    MAX(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN occurred_at END),
+                    strftime('%s','now')
+                FROM behavior_events
+                WHERE form_id IS NOT NULL
+                GROUP BY form_id;
+                """)
+        }
+    }
+
+    func eventCount(type: BehaviorEventType? = nil) -> Int64 {
+        if let type {
+            return (try? db.query("SELECT COUNT(*) AS c FROM behavior_events WHERE type = ?;",
+                                  [.text(type.rawValue)]))?.first?["c"]?.intValue ?? 0
+        }
+        return (try? db.query("SELECT COUNT(*) AS c FROM behavior_events;"))?
+            .first?["c"]?.intValue ?? 0
+    }
+}

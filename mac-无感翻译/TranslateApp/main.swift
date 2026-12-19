@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 预热朗读管线：把嗓音提前加载好，避免第一次点朗读时现加载导致开头卡顿
         SpeechService.shared.prewarm()
 
+        // 数据层异步启动（开库/迁移/导入旧历史）；失败降级，不影响划词主流程
+        DataLayer.shared.start()
+
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let image = NSImage(systemSymbolName: "translate", accessibilityDescription: "无感翻译") {
             image.isTemplate = true
@@ -231,6 +234,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func translateText(_ text: String, at point: NSPoint) {
         popButton.hide()
         monitor.noteHandled(text)
+        // 行为事件异步采集，不阻塞翻译主流程
+        DataLayer.shared.recordQuery(text: text)
         translateTask?.cancel()
         popup.show(original: text, near: point)
         let target = TranslationService.shared.targetLanguage(for: text)

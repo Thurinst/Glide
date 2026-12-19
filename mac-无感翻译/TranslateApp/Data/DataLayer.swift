@@ -1,0 +1,98 @@
+import Foundation
+
+/// 数据层门面：业务层与 UI 只经此访问 Repository 与事件采集，
+/// 禁止 UI 直接访问数据库。初始化异步进行，失败不影响划词翻译主流程
+/// （降级为无数据层运行并记录 lastError）。
+
+final class DataLayer {
+    static let shared = DataLayer()
+
+    private(set) var database: Database?
+    private(set) var meta: MetaRepository?
+    private(set) var lexicon: LexiconRepository?
+    private(set) var memory: MemoryRepository?
+    private(set) var history: HistoryRepository?
+    private(set) var cache: CacheRepository?
+    private(set) var events: EventCollector?
+    private(set) var lastError: String?
+    private(set) var isReady = false
+
+    /// 数据目录：~/Library/Application Support/无感翻译/TranslationMemory/
+    static func defaultDirectory() -> String {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                            in: .userDomainMask).first?.path
+            ?? (NSHomeDirectory() + "/Library/Application Support")
+        return base + "/无感翻译/TranslationMemory"
+    }
+
+    static func legacyHistoryPath() -> String {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory,
+                                            in: .userDomainMask).first?.path
+            ?? (NSHomeDirectory() + "/Library/Application Support")
+        return base + "/无感翻译/history.json"
+    }
+
+    /// 异步启动：开库 -> 迁移（迁移前自动备份）-> 完整性检查 -> 导入旧历史。
+    /// 任一步失败：记录 lastError、保持未就绪，主流程照常运行。
+    func start(directory: String = DataLayer.defaultDirectory(),
+               legacyHistory: String = DataLayer.legacyHistoryPath()) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self else { return }
+            do {
+                try self.bootstrap(directory: directory, legacyHistory: legacyHistory)
+            } catch {
+                self.lastError = "\(error)"
+            }
+        }
+    }
+
+    /// 同步启动（测试用）。
+    func bootstrap(directory: String, legacyHistory: String) throws {
+        let db = Database(path: directory + "/memory.db")
+        try db.open()
+        do {
+            _ = try db.migrate(to: Schema.currentVersion, migrations: Schema.migrations)
+            try db.integrityCheck()
+        } catch {
+            // 迁移失败：尝试从最近备份恢复一次；仍失败则抛错降级，不丢旧文件
+            if let backup = Self.latestBackup(in: directory) {
+                try db.restore(from: backup)
+                _ = try db.migrate(to: Schema.currentVersion, migrations: Schema.migrations)
+            } else {
+                throw error
+            }
+        }
+        let meta = MetaRepository(db)
+        let history = HistoryRepository(db, meta: meta)
+        _ = try? history.importLegacyJSON(at: legacyHistory)
+        database = db
+        self.meta = meta
+        lexicon = LexiconRepository(db)
+        memory = MemoryRepository(db, meta: meta)
+        self.history = history
+        cache = CacheRepository(db, meta: meta)
+        events = EventCollector(db)
+        isReady = true
+    }
+
+    static func latestBackup(in directory: String) -> String? {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+        return files.filter { $0.hasPrefix("memory-backup-") && $0.hasSuffix(".db") }
+            .sorted().last.map { directory + "/" + $0 }
+    }
+
+    /// 记录一次查询事件（词/短语/句粗分；精确分类在 Phase 3 翻译核心）。
+    /// 未就绪时静默跳过，绝不阻塞主流程。
+    func recordQuery(text: String, sourceApp: String = "") {
+        guard isReady, let events else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let type: BehaviorEventType
+        if trimmed.contains(" ") || trimmed.contains("\n") {
+            type = trimmed.count > 60 ? .querySentence : .queryPhrase
+        } else {
+            type = .queryWord
+        }
+        events.record(BehaviorEvent(type: type, text: trimmed, sourceApp: sourceApp))
+    }
+}
