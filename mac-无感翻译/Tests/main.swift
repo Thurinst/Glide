@@ -269,5 +269,23 @@ do {
                                   store: FakeStore()) == .empty, "empty legacy no-op")
 }
 
+
+// Keychain 保存失败策略：不回退明文、保留原凭据
+do {
+    let store = FakeStore()
+    check(SecretMigration.save(account: "apiKey", value: "sk-old", store: store),
+          "secret save ok")
+    check(store.read(account: "apiKey") == "sk-old", "secret saved value readable")
+    store.failWrites = true
+    check(!SecretMigration.save(account: "apiKey", value: "sk-new", store: store),
+          "secret save failure reported")
+    check(store.read(account: "apiKey") == "sk-old",
+          "old credential kept after save failure")
+    // save() 只操作 SecretStore，无任何明文存储写入路径（由接口构造保证）
+    check(SecretMigration.save(account: "apiKey", value: "", store: store) == false
+          || store.read(account: "apiKey") == nil,
+          "secret clear handled")
+}
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

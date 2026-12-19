@@ -62,6 +62,16 @@ enum SecretMigration {
         case empty
     }
 
+    /// 保存新凭据：只写安全存储并回读验证；失败返回 false，
+    /// 调用方必须提示用户，且不得回退明文存储、不得动原有凭据。
+    static func save(account: String, value: String, store: SecretStore) -> Bool {
+        if value.isEmpty {
+            return store.delete(account: account) && store.read(account: account) == nil
+        }
+        return store.write(account: account, value: value)
+            && store.read(account: account) == value
+    }
+
     /// 把 legacy 值迁入安全存储：写入后回读一致才算成功；
     /// 成功返回 .migrated（调用方再清旧值），失败保留旧值。
     static func migrate(account: String, legacyValue: String?,

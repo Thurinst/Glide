@@ -328,9 +328,18 @@ final class SettingsWindowController: NSWindowController {
         let s = TranslateSettings.shared
         s.engine = TranslateEngine.allCases[enginePopup.indexOfSelectedItem]
         s.apiBaseURL = apiBaseField.stringValue.trimmingCharacters(in: .whitespaces)
-        s.apiKey = apiKeyField.stringValue.trimmingCharacters(in: .whitespaces)
+        let apiKeyOK = s.saveAPIKey(apiKeyField.stringValue.trimmingCharacters(in: .whitespaces))
         s.model = modelField.stringValue.trimmingCharacters(in: .whitespaces)
-        s.deepLKey = deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces)
+        let deepLKeyOK = s.saveDeepLKey(deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        if !apiKeyOK || !deepLKeyOK {
+            // Keychain 保存失败：不落明文，恢复输入框为原有凭据并提示用户
+            apiKeyField.stringValue = s.apiKey
+            deepLKeyField.stringValue = s.deepLKey
+            let alert = NSAlert()
+            alert.messageText = "API Key 保存失败"
+            alert.informativeText = "无法写入 macOS Keychain，新 Key 未保存，原有 Key 保持不变。请稍后重试。"
+            alert.runModal()
+        }
         s.fixedTarget = targetPopup.indexOfSelectedItem == 0 ? "auto" : (targetPopup.indexOfSelectedItem == 1 ? "zh-CN" : "en")
         s.launchAtLogin = launchCheck.state == .on
         s.autoCheckForUpdates = autoUpdateCheck.state == .on
