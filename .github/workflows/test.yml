@@ -36,8 +36,9 @@ jobs:
             TranslateApp/Data/Repositories.swift \
             TranslateApp/Data/EventCollector.swift \
             TranslateApp/Data/DataLayer.swift \
+            TranslateApp/Data/KeychainStore.swift \
             -lsqlite3 \
-            -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo
+            -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo -framework Security
           echo BUILD_OK
 
       - name: Build via Xcode project
