@@ -363,5 +363,120 @@ do {
           "empty state verified after rollback delete")
 }
 
+
+// ---- Phase 3 统计闭环：经 StatisticsService 真实入口函数，非手工塞事件 ----
+do {
+    // 分类
+    check(StatisticsService.classify("hello") == .word, "classify word")
+    check(StatisticsService.classify("machine learning") == .phrase, "classify phrase")
+    check(StatisticsService.classify("This is a simple test sentence.") == .sentence,
+          "classify sentence")
+    check(StatisticsService.classify("First sentence here. Second one follows!") == .paragraph,
+          "classify paragraph")
+    check(StatisticsService.classify("你好") == .word, "classify chinese word")
+    check(StatisticsService.classify("机器学习模型训练") == .phrase, "classify chinese phrase")
+
+    let sdir = tmp + "-stats"
+    let slayer = DataLayer()
+    try slayer.bootstrap(directory: sdir, legacyHistory: sdir + "/none.json")
+    guard let stats = slayer.statistics, let sdb = slayer.database else {
+        check(false, "statistics service ready"); throw NSError(domain: "t", code: 1)
+    }
+    // 空状态与起始时间
+    check(stats.summary(range: .all).isEmpty, "stats empty state")
+    check(stats.summary(range: .all).statisticsStartAt == nil, "stats start nil when empty")
+
+    // 翻译成功计数：同内容主动重复各计一次；form 关联非空
+    _ = try stats.recordTranslationSuccessSync(text: "Hello", sourceLang: "en", targetLang: "zh", entry: "main_window")
+    _ = try stats.recordTranslationSuccessSync(text: "hello", sourceLang: "en", targetLang: "zh", entry: "selection")
+    _ = try stats.recordTranslationSuccessSync(text: "testing", sourceLang: "en", targetLang: "zh", entry: "selection")
+    _ = try stats.recordTranslationSuccessSync(text: "你好世界", sourceLang: "zh", targetLang: "en", entry: "main_window_reverse")
+    let nullForms = try sdb.query(
+        "SELECT COUNT(*) AS c FROM behavior_events WHERE form_id IS NULL;").first?["c"]?.intValue ?? -1
+    check(nullForms == 0, "stats events all have form_id")
+    var sum = stats.summary(range: .all)
+    check(sum.translationCount == 4, "stats translation count repeats counted")
+    check(sum.directionCounts["en->zh"] == 3 && sum.directionCounts["zh->en"] == 1,
+          "stats direction distribution")
+    check(sum.statisticsStartAt != nil, "stats start time recorded")
+    // Hello/hello 归一同 form；testing 独立 form
+    let forms = try sdb.query("SELECT COUNT(DISTINCT form_id) AS c FROM behavior_events;")
+        .first?["c"]?.intValue ?? 0
+    check(forms == 3, "stats normalized form, testing separate")
+
+    // 失败不记：失败路径不调用 record 函数即无事件（入口只在成功处调用，见 B 接入点）；
+    // 空文本调用也被拒绝
+    let before = sum.translationCount
+    _ = try stats.recordTranslationSuccessSync(text: "   ", sourceLang: "en", targetLang: "zh", entry: "main_window")
+    check(stats.summary(range: .all).translationCount == before,
+          "stats empty/failed not counted")
+
+    // 播放两列独立 + trigger/entry 落库
+    _ = try stats.recordPlaybackSuccessSync(text: "hello", kind: .original, trigger: "manual", entry: "popup")
+    _ = try stats.recordPlaybackSuccessSync(text: "你好", kind: .translation, trigger: "auto", entry: "selection")
+    _ = try stats.recordPlaybackSuccessSync(text: "你好", kind: .translation, trigger: "manual", entry: "main_window")
+    sum = stats.summary(range: .all)
+    check(sum.playOriginalCount == 1 && sum.playTranslationCount == 2,
+          "stats playback original/translation separate")
+    let trig = try sdb.query(
+        "SELECT COUNT(*) AS c FROM behavior_events WHERE type='play_translation' AND trigger='auto';")
+        .first?["c"]?.intValue ?? 0
+    check(trig == 1, "stats playback trigger recorded")
+
+    // 时间窗：旧事件（8 天前）不进今日/本周，进累计
+    let old = Date().addingTimeInterval(-8 * 24 * 3600)
+    _ = try stats.recordTranslationSuccessSync(text: "ancient", sourceLang: "en",
+                                               targetLang: "zh", entry: "selection",
+                                               occurredAt: old)
+    check(stats.summary(range: .today).translationCount == 4, "stats today window")
+    check(stats.summary(range: .all).translationCount == 5, "stats all includes old")
+    check(StatisticsRange.week.startDate() != nil, "stats week monday start exists")
+
+    // 增量聚合与全量重算一致
+    let aggBefore = try sdb.query(
+        "SELECT COALESCE(SUM(query_count),0) AS q, COALESCE(SUM(play_original_count),0) AS po, COALESCE(SUM(play_translation_count),0) AS pt FROM word_statistics;")
+    try stats.recomputeStatistics()
+    let aggAfter = try sdb.query(
+        "SELECT COALESCE(SUM(query_count),0) AS q, COALESCE(SUM(play_original_count),0) AS po, COALESCE(SUM(play_translation_count),0) AS pt FROM word_statistics;")
+    check(aggBefore.first?["q"]?.intValue == aggAfter.first?["q"]?.intValue
+          && aggBefore.first?["po"]?.intValue == aggAfter.first?["po"]?.intValue
+          && aggBefore.first?["pt"]?.intValue == aggAfter.first?["pt"]?.intValue,
+          "stats incremental equals recompute")
+    check(aggAfter.first?["q"]?.intValue == 5, "stats aggregate query total")
+
+    // 异步入口最终落库
+    stats.recordTranslationSuccess(text: "asyncword", sourceLang: "en",
+                                   targetLang: "zh", entry: "clipboard")
+    stats.flushAndWait()
+    check(stats.summary(range: .all).translationCount == 6, "stats async recorded")
+} catch { check(false, "phase3 stats threw: \(error)") }
+
+// Schema v1 -> v2 迁移保留旧数据
+do {
+    let dir = tmp + "-v1v2"
+    let vdb = Database(path: dir + "/memory.db")
+    try vdb.open()
+    _ = try vdb.migrate(to: 1, migrations: Schema.migrations)
+    _ = try vdb.execute("INSERT INTO meta(key, value) VALUES('probe', 'keep');")
+    _ = try vdb.execute(
+        "INSERT INTO behavior_events(id, type, text, occurred_at, recorded_at) VALUES('old1','query_word','legacy',1000,1000);")
+    _ = try vdb.migrate(to: Schema.currentVersion, migrations: Schema.migrations)
+    check((try vdb.schemaVersion()) == 2, "migration v1 to v2 version")
+    check(try vdb.query("SELECT value FROM meta WHERE key='probe';")
+        .first?["value"]?.stringValue == "keep", "migration v2 keeps old data")
+    let oldRow = try vdb.query(
+        "SELECT text, entry, category FROM behavior_events WHERE id='old1';").first
+    check(oldRow?["text"]?.stringValue == "legacy"
+          && oldRow?["entry"]?.stringValue == ""
+          && oldRow?["category"]?.stringValue == "",
+          "migration v2 old event preserved, new cols default")
+    // 迁移后统计服务可写新事件
+    let svc = StatisticsService(vdb)
+    _ = try svc.recordTranslationSuccessSync(text: "newword", sourceLang: "en",
+                                             targetLang: "zh", entry: "main_window")
+    check(svc.summary(range: .all).translationCount == 2,
+          "migration v2 stats writable after upgrade")
+} catch { check(false, "v1v2 migration threw: \(error)") }
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

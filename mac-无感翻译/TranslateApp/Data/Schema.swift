@@ -4,10 +4,23 @@ import Foundation
 /// 每次结构变更：currentVersion +1，新增 migrations[新版本]，禁止改已发布迁移。
 
 enum Schema {
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     static let migrations: [Int: [String]] = [
         1: v1,
+        2: v2,
+    ]
+
+    /// v2（Phase 3 统计闭环）：事件加入口/语言方向/分类/触发方式列，全部带默认值，
+    /// 旧事件保留原样（新列为空），不伪造历史统计。
+    private static let v2: [String] = [
+        "ALTER TABLE behavior_events ADD COLUMN entry TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN source_lang TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN target_lang TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN category TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN trigger TEXT NOT NULL DEFAULT '';",
+        "CREATE INDEX IF NOT EXISTS idx_events_category_time ON behavior_events(category, occurred_at);",
+        "CREATE INDEX IF NOT EXISTS idx_events_entry_time ON behavior_events(entry, occurred_at);",
     ]
 
     private static let v1: [String] = [

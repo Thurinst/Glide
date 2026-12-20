@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 截图 OCR 回调
         ScreenshotOCR.shared.onTextRecognized = { [weak self] text, rect in
-            self?.translateText(text, at: NSPoint(x: rect.midX, y: rect.midY))
+            self?.translateText(text, at: NSPoint(x: rect.midX, y: rect.midY), entry: "screenshot_ocr")
         }
         ScreenshotOCR.shared.onSilentText = { text in
             NSPasteboard.general.clearContents()
@@ -240,11 +240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func translateText(_ text: String, at point: NSPoint) {
+    private func translateText(_ text: String, at point: NSPoint, entry: String = "selection") {
         popButton.hide()
         monitor.noteHandled(text)
-        // 行为事件异步采集，不阻塞翻译主流程
-        DataLayer.shared.recordQuery(text: text)
         translateTask?.cancel()
         popup.show(original: text, near: point)
         let target = TranslationService.shared.targetLanguage(for: text)
@@ -263,7 +261,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
                         }
                         self.lastTranslatedResult = polished
-                        if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target) }
+                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry)
+                        if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target, entry: entry) }
                     }
                 } catch {
                     if Task.isCancelled { return }
@@ -291,7 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         return nil
                     }
                     if !alternates.isEmpty { self.popup.showAlternates(alternates) }
-                    if TranslateSettings.shared.autoSpeak { self.speak(text: translated, target: target) }
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry)
+                    if TranslateSettings.shared.autoSpeak { self.speak(text: translated, target: target, entry: entry) }
                 case .failure(let error):
                     self.popup.showError(error.localizedDescription)
                 }
@@ -299,8 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func speak(text: String, target: String) {
-        SpeechService.shared.speak(text, language: target == "en" ? "en-US" : "zh-CN")
+    private func speak(text: String, target: String, entry: String) {
+        SpeechService.shared.speak(text, language: target == "en" ? "en-US" : "zh-CN",
+                                   kind: .translation, trigger: "auto", entry: entry)
     }
 
     // MARK: 剪贴板监听
@@ -328,7 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 自己复制出去的译文、以及刚处理过的同一段文字不再重复触发
         guard trimmed != lastClipboardHandled, trimmed != lastTranslatedResult else { return }
         lastClipboardHandled = trimmed
-        translateText(trimmed, at: NSEvent.mouseLocation)
+        translateText(trimmed, at: NSEvent.mouseLocation, entry: "clipboard")
     }
 }
 

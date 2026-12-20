@@ -9,6 +9,7 @@ swiftc -o /tmp/glide-datalayer-tests \
   TranslateApp/Data/Repositories.swift \
   TranslateApp/Data/EventCollector.swift \
   TranslateApp/Data/DataLayer.swift \
+  TranslateApp/Data/StatisticsService.swift \
   TranslateApp/Data/KeychainStore.swift \
   Tests/main.swift \
   -lsqlite3 -framework Security

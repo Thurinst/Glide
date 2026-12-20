@@ -8,6 +8,7 @@ enum BehaviorEventType: String, CaseIterable {
     case queryWord = "query_word"
     case queryPhrase = "query_phrase"
     case querySentence = "query_sentence"
+    case queryParagraph = "query_paragraph"
     case playOriginal = "play_original"
     case playTranslation = "play_translation"
     case expandDetail = "expand_detail"
@@ -17,6 +18,13 @@ enum BehaviorEventType: String, CaseIterable {
     case copy = "copy"
     case correction = "correction"
     case detailOpen = "detail_open"
+
+    var isQuery: Bool {
+        switch self {
+        case .queryWord, .queryPhrase, .querySentence, .queryParagraph: return true
+        default: return false
+        }
+    }
 }
 
 struct BehaviorEvent {
@@ -28,10 +36,18 @@ struct BehaviorEvent {
     let domain: String
     let sourceApp: String
     let occurredAt: Date
+    // Phase 3 统计维度（v2 列，旧调用默认空，兼容）
+    let entry: String
+    let sourceLang: String
+    let targetLang: String
+    let category: String
+    let trigger: String
 
     init(id: String = UUID().uuidString, type: BehaviorEventType, text: String = "",
          formID: String? = nil, senseID: String? = nil, domain: String = "",
-         sourceApp: String = "", occurredAt: Date = Date()) {
+         sourceApp: String = "", occurredAt: Date = Date(),
+         entry: String = "", sourceLang: String = "", targetLang: String = "",
+         category: String = "", trigger: String = "") {
         self.id = id
         self.type = type
         self.text = text
@@ -40,6 +56,11 @@ struct BehaviorEvent {
         self.domain = domain
         self.sourceApp = sourceApp
         self.occurredAt = occurredAt
+        self.entry = entry
+        self.sourceLang = sourceLang
+        self.targetLang = targetLang
+        self.category = category
+        self.trigger = trigger
     }
 
     /// 无效事件过滤：空 ID、未来时间（容忍 5 分钟时钟偏差）、查询类事件无文本。
@@ -47,7 +68,7 @@ struct BehaviorEvent {
         if id.isEmpty { return false }
         if occurredAt.timeIntervalSinceNow > 300 { return false }
         switch type {
-        case .queryWord, .queryPhrase, .querySentence:
+        case .queryWord, .queryPhrase, .querySentence, .queryParagraph:
             return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         default:
             return true
@@ -86,15 +107,17 @@ final class EventCollector {
                     """
                     INSERT OR IGNORE INTO behavior_events
                     (id, type, text, form_id, sense_id, domain, source_app,
-                     occurred_at, recorded_at)
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?);
+                     occurred_at, recorded_at, entry, source_lang, target_lang,
+                     category, trigger)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     [.text(e.id), .text(e.type.rawValue), .text(e.text),
                      e.formID.map(DBValue.text) ?? .null,
                      e.senseID.map(DBValue.text) ?? .null,
                      .text(e.domain), .text(e.sourceApp),
                      .double(e.occurredAt.timeIntervalSince1970),
-                     .double(recordedAt)])
+                     .double(recordedAt), .text(e.entry), .text(e.sourceLang),
+                     .text(e.targetLang), .text(e.category), .text(e.trigger)])
             }
         }
         return inserted
@@ -147,15 +170,15 @@ final class EventCollector {
                  expand_count, example_count, copy_count, correction_count,
                  first_query_at, last_query_at, updated_at)
                 SELECT form_id,
-                    SUM(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type IN ('query_word','query_phrase','query_sentence','query_paragraph') THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'play_original' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'play_translation' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'expand_detail' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'view_example' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'copy' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'correction' THEN 1 ELSE 0 END),
-                    MIN(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN occurred_at END),
-                    MAX(CASE WHEN type IN ('query_word','query_phrase','query_sentence') THEN occurred_at END),
+                    MIN(CASE WHEN type IN ('query_word','query_phrase','query_sentence','query_paragraph') THEN occurred_at END),
+                    MAX(CASE WHEN type IN ('query_word','query_phrase','query_sentence','query_paragraph') THEN occurred_at END),
                     strftime('%s','now')
                 FROM behavior_events
                 WHERE form_id IS NOT NULL

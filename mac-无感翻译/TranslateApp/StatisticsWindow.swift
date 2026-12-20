@@ -1,0 +1,109 @@
+import AppKit
+
+/// Phase 3 统计页：今日/本周（周一始）/本月/累计，本地时区。
+/// 翻译、原文朗读、译文朗读三数分列；分类与语言方向分布；空状态与统计起始说明。
+final class StatisticsWindowController: NSWindowController {
+    private let rangeControl = NSSegmentedControl(
+        labels: StatisticsRange.allCases.map(\.displayName),
+        trackingMode: .selectOne, target: nil, action: nil)
+    private let bodyLabel = NSTextField(labelWithString: "")
+    private let footnoteLabel = NSTextField(labelWithString: "")
+
+    convenience init() {
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
+                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        win.title = "使用统计"
+        win.center()
+        self.init(window: win)
+        buildUI()
+        rangeControl.selectedSegment = 0
+        reload()
+    }
+
+    private func buildUI() {
+        guard let content = window?.contentView else { return }
+        rangeControl.target = self
+        rangeControl.action = #selector(rangeChanged)
+        rangeControl.translatesAutoresizingMaskIntoConstraints = false
+        bodyLabel.font = DesignSystem.outputFont
+        bodyLabel.lineBreakMode = .byWordWrapping
+        bodyLabel.usesSingleLineMode = false
+        bodyLabel.cell?.wraps = true
+        bodyLabel.translatesAutoresizingMaskIntoConstraints = false
+        footnoteLabel.font = DesignSystem.hintFont
+        footnoteLabel.textColor = DesignSystem.secondaryText
+        footnoteLabel.lineBreakMode = .byWordWrapping
+        footnoteLabel.usesSingleLineMode = false
+        footnoteLabel.cell?.wraps = true
+        footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [rangeControl, bodyLabel, footnoteLabel])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = DesignSystem.space16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: DesignSystem.space20),
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: DesignSystem.space20),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DesignSystem.space20),
+            bodyLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            footnoteLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+        ])
+    }
+
+    @objc private func rangeChanged() { reload() }
+
+    private func reload() {
+        let range = StatisticsRange.allCases[max(0, rangeControl.selectedSegment)]
+        bodyLabel.stringValue = "加载中…"
+        // 查询走后台队列，不阻塞主线程
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let summary = DataLayer.shared.statistics?.summary(range: range)
+                ?? StatisticsSummary()
+            DispatchQueue.main.async {
+                self?.render(summary: summary, range: range)
+            }
+        }
+    }
+
+    private func render(summary: StatisticsSummary, range: StatisticsRange) {
+        if summary.isEmpty {
+            bodyLabel.stringValue = "暂无统计数据\n\n翻译或朗读后，这里会显示\(range.displayName)的次数。"
+        } else {
+            var lines: [String] = []
+            lines.append("翻译次数：\(summary.translationCount)")
+            lines.append("原文朗读：\(summary.playOriginalCount)")
+            lines.append("译文朗读：\(summary.playTranslationCount)")
+            lines.append("")
+            lines.append("分类")
+            for cat in TextCategory.allCases {
+                lines.append("  \(cat.displayName)：\(summary.categoryCounts[cat] ?? 0)")
+            }
+            if !summary.directionCounts.isEmpty {
+                lines.append("")
+                lines.append("语言方向")
+                for (dir, count) in summary.directionCounts.sorted(by: { $0.value > $1.value }) {
+                    lines.append("  \(Self.directionLabel(dir))：\(count)")
+                }
+            }
+            bodyLabel.stringValue = lines.joined(separator: "\n")
+        }
+        if let start = summary.statisticsStartAt {
+            let f = DateFormatter()
+            f.dateFormat = "yyyy-MM-dd"
+            footnoteLabel.stringValue =
+                "统计自 \(f.string(from: start)) 起（本地时区，周以周一为始）。此前历史不计入，未做推算。"
+        } else {
+            footnoteLabel.stringValue = "统计自首次翻译或朗读起（本地时区，周以周一为始）。"
+        }
+    }
+
+    private static func directionLabel(_ key: String) -> String {
+        let names = ["en": "英文", "zh": "中文", "zh-CN": "中文"]
+        let parts = key.split(separator: "-").map(String.init)
+        // 键格式 source->target
+        let pair = key.components(separatedBy: "->")
+        guard pair.count == 2 else { _ = parts; return key }
+        return "\(names[pair[0]] ?? pair[0]) → \(names[pair[1]] ?? pair[1])"
+    }
+}

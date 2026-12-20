@@ -14,6 +14,7 @@ final class DataLayer {
     private(set) var history: HistoryRepository?
     private(set) var cache: CacheRepository?
     private(set) var events: EventCollector?
+    private(set) var statistics: StatisticsService?
     private(set) var lastError: String?
     private(set) var isReady = false
 
@@ -72,6 +73,7 @@ final class DataLayer {
         self.history = history
         cache = CacheRepository(db, meta: meta)
         events = EventCollector(db)
+        statistics = StatisticsService(db)
         isReady = true
     }
 
@@ -81,18 +83,19 @@ final class DataLayer {
             .sorted().last.map { directory + "/" + $0 }
     }
 
-    /// 记录一次查询事件（词/短语/句粗分；精确分类在 Phase 3 翻译核心）。
-    /// 未就绪时静默跳过，绝不阻塞主流程。
-    func recordQuery(text: String, sourceApp: String = "") {
-        guard isReady, let events else { return }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let type: BehaviorEventType
-        if trimmed.contains(" ") || trimmed.contains("\n") {
-            type = trimmed.count > 60 ? .querySentence : .queryPhrase
-        } else {
-            type = .queryWord
-        }
-        events.record(BehaviorEvent(type: type, text: trimmed, sourceApp: sourceApp))
+    /// 翻译成功后统一记录（Phase 3）。未就绪静默跳过，绝不阻塞主流程。
+    func recordTranslationSuccess(text: String, sourceLang: String,
+                                  targetLang: String, entry: String) {
+        guard isReady else { return }
+        statistics?.recordTranslationSuccess(
+            text: text, sourceLang: sourceLang, targetLang: targetLang, entry: entry)
+    }
+
+    /// 朗读实际播放成功后记录，原文/译文独立。
+    func recordPlaybackSuccess(text: String, kind: PlaybackKind,
+                               trigger: String, entry: String) {
+        guard isReady else { return }
+        statistics?.recordPlaybackSuccess(
+            text: text, kind: kind, trigger: trigger, entry: entry)
     }
 }

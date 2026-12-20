@@ -55,6 +55,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private var suppressReverseAutoTranslate = false
     /// 翻译进行中标志：updateActionButtonStates 靠它决定翻译按钮是否可用
     private var isTranslating = false
+    private var statisticsWC: StatisticsWindowController?
 
     /// 历史记录时间格式，如 12-08 23:25
     private static let historyTimeFormatter: DateFormatter = {
@@ -202,7 +203,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         targetPopup.action = #selector(languageChanged)
         let swapButton = DesignSystem.iconButton(symbol: "arrow.left.arrow.right", tooltip: "互换源语言和目标语言", target: self, action: #selector(swapLanguages))
 
-        let langRow = NSStackView(views: [sourcePopup, swapButton, targetPopup])
+        let statisticsButton = DesignSystem.secondaryButton(title: "统计", symbol: "chart.bar", target: self, action: #selector(openStatistics))
+        let langSpacer = NSView()
+        langSpacer.translatesAutoresizingMaskIntoConstraints = false
+        langSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let langRow = NSStackView(views: [sourcePopup, swapButton, targetPopup, langSpacer, statisticsButton])
         langRow.orientation = .horizontal
         langRow.alignment = .centerY
         langRow.spacing = DesignSystem.space8
@@ -363,6 +368,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             mainStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DesignSystem.space20),
             mainStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DesignSystem.space16),
             // 全宽元素：输入/输出区、分隔线、对照文字、操作行、状态行撑满工作台宽度
+            langRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             inputScroll.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             outputScroll.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             fieldDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
@@ -377,6 +383,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
         // 历史记录变化（划词新增 / 清空 / 收藏 / 删除）后实时刷新列表
         NotificationCenter.default.addObserver(self, selector: #selector(historyStoreDidChange), name: HistoryStore.didChangeNotification, object: nil)
+    }
+
+    @objc private func openStatistics() {
+        if statisticsWC == nil { statisticsWC = StatisticsWindowController() }
+        statisticsWC?.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: 语言
@@ -466,13 +478,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                     self.setOutputTextProgrammatically(translated)
                     self.setStatus(isPolish ? "润色完成（AI 大模型）" : "翻译完成（\(primary.engine.displayName)）")
                     HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceLang: resolvedSource, targetLang: target)
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: resolvedSource, targetLang: target, entry: "main_window")
                     self.reloadHistory()
                     let alternates = results.filter { $0.engine != primary.engine }.compactMap { item -> String? in
                         if case .success(let value) = item.result { return "\(item.engine.displayName)：\(value)" }
                         return nil
                     }
                     self.setAlternatesText(alternates.joined(separator: "\n"))
-                    if TranslateSettings.shared.autoSpeak { self.speakOutput() }
+                    if TranslateSettings.shared.autoSpeak { self.speakOutput(trigger: "auto") }
                 case .failure(let error):
                     self.setOutputTextProgrammatically("")
                     self.setStatus("翻译失败：\(error.localizedDescription)", isError: true)
@@ -514,6 +527,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 case .success(let translated):
                     self.setInputTextProgrammatically(translated)
                     self.setStatus("反向翻译完成（\(primary.engine.displayName)）")
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: source, targetLang: target, entry: "main_window_reverse")
                 case .failure(let error):
                     self.setStatus("反向翻译失败：\(error.localizedDescription)", isError: true)
                 }
@@ -528,9 +542,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         setStatus("已复制译文")
     }
 
-    @objc private func speakOutput() {
+    @objc private func speakOutput() { speakOutput(trigger: "manual") }
+
+    private func speakOutput(trigger: String) {
         guard !outputView.string.isEmpty else { return }
-        SpeechService.shared.speak(outputView.string, language: selectedTarget() == "en" ? "en-US" : "zh-CN")
+        SpeechService.shared.speak(outputView.string, language: selectedTarget() == "en" ? "en-US" : "zh-CN",
+                                   kind: .translation, trigger: trigger, entry: "main_window")
     }
 
     /// 朗读原文输入框里的文字；源语言是自动检测时按内容是否含中文判断发音
@@ -544,7 +561,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             let hasChinese = inputView.string.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
             lang = hasChinese ? "zh-CN" : "en-US"
         }
-        SpeechService.shared.speak(inputView.string, language: lang)
+        SpeechService.shared.speak(inputView.string, language: lang, kind: .original, trigger: "manual", entry: "main_window")
     }
 
     /// 供 AppDelegate 调用：从外部打开主窗口并填入待翻译文本
@@ -795,7 +812,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             let hasChinese = record.translation.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
             lang = hasChinese ? "zh-CN" : "en-US"
         }
-        SpeechService.shared.speak(record.translation, language: lang)
+        SpeechService.shared.speak(record.translation, language: lang, kind: .translation, trigger: "manual", entry: "main_window_history")
     }
 
     /// 复制当前选中的历史记录的译文；没有选中时什么都不做

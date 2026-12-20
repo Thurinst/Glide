@@ -208,12 +208,12 @@ final class PopupWindow: NSPanel {
     @objc private func speakOriginal() {
         guard !currentOriginal.isEmpty else { return }
         let detected = TranslationService.shared.detectLanguage(of: currentOriginal)
-        SpeechService.shared.speak(currentOriginal, language: detected == "zh" ? "zh-CN" : "en-US")
+        SpeechService.shared.speak(currentOriginal, language: detected == "zh" ? "zh-CN" : "en-US", kind: .original, trigger: "manual", entry: "popup")
     }
     @objc private func speakTranslation() {
         guard !currentTranslation.isEmpty else { return }
         let target = TranslateSettings.shared.fixedTarget
-        SpeechService.shared.speak(currentTranslation, language: target == "en" ? "en-US" : "zh-CN")
+        SpeechService.shared.speak(currentTranslation, language: target == "en" ? "en-US" : "zh-CN", kind: .translation, trigger: "manual", entry: "popup")
     }
     @objc private func togglePin() {
         pinned.toggle()
