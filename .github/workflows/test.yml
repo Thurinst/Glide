@@ -39,6 +39,7 @@ jobs:
             TranslateApp/Data/KeychainStore.swift \
             TranslateApp/Data/StatisticsService.swift \
             TranslateApp/Data/MemoryService.swift \
+          TranslateApp/Data/MemoryMarkdown.swift \
             TranslateApp/MemoryPanelWindow.swift \
           TranslateApp/InteractionSafety.swift \
             TranslateApp/StatisticsWindow.swift \
