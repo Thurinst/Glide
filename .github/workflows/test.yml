@@ -38,6 +38,8 @@ jobs:
             TranslateApp/Data/DataLayer.swift \
             TranslateApp/Data/KeychainStore.swift \
             TranslateApp/Data/StatisticsService.swift \
+            TranslateApp/Data/MemoryService.swift \
+            TranslateApp/MemoryPanelWindow.swift \
           TranslateApp/InteractionSafety.swift \
             TranslateApp/StatisticsWindow.swift \
             -lsqlite3 \
