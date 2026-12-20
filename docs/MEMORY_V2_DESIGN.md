@@ -26,11 +26,11 @@ append-only、不可变（删除走 §7）。字段：event_id(UUID)、request_i
 自动刷新/重展示历史不产生新事件。
 
 ## 3. Schema（v3 迁移）
-3.1 behavior_events 加列（带默认值不伪造历史）：request_id, session_id, window_id, source(entry 映射), action(type 映射), term_id, surface, lemma, sentence_hash, context_text, app_context(source_app 映射), play_duration_ms, play_completed, translation_text, result, user_feedback。索引 (term_id,ts),(action,ts),(sentence_hash),(request_id unique),(app_context,ts)。
+3.1 behavior_events 加列（带默认值不伪造历史）：request_id, session_id, window_id, source(entry 映射), action(type 映射), term_id, surface, lemma, sentence_hash, context_text, app_context(source_app 映射), play_duration_ms, play_completed, play_threshold_met, trigger, recorded_at, translation_text, result, user_feedback。索引 (term_id,ts),(action,ts),(sentence_hash),(request_id unique),(app_context,ts)。
 3.2 L1 `term_state`：term_id PK, kind, lemma, lang, exposure/translate/play_original_click/play_original_completed/play_translation_click/play_translation_completed/requery/save/dismiss/correct 计数, distinct_days/contexts/apps, first/last_seen_at, avg_requery_interval_h, salience/difficulty/retention/confidence, tags(JSON), updated_at。词键 lemma+lang（sense 最小单位）；句键 sentence_hash+lang；OCR 归一化后哈希、原文留 surface。`term_contexts`(term_id,context_hash,app_context,domain,sense_id,count,first/last)。
 3.3 L2 `memory_points`：memory_id, term_id, type, summary, evidence_event_ids, confidence, epistemic_status(observed_fact/system_inference/user_confirmed/user_correction), trust_level, scope(global|domain|context), domain_id, status(active/superseded/downgraded), created/last_reviewed/next_review_at。仅关键事件生成（首次/重复查询/跨天再查/收藏/纠错/复习失败）。
 3.4 L3 `user_profile_snapshots`：window, lang_level, domains, style, speech_rate, top_sources, hard_types, recent_topics, confidence, computed/expires_at；显式偏好存 user_preferences 最高优先。
-3.5 新增表：term_state, term_contexts, memory_points, user_profile_snapshots, review_schedule, mcp_audit_log, mcp_subscriptions, digest_queue, excluded_apps, sync_outbox。
+3.5 新增表：term_state, term_contexts, memory_points, user_profile_snapshots, review_schedule, mcp_audit_log, mcp_subscriptions, digest_queue, excluded_apps, sync_outbox, client_quota(client_id,scope,daily_limit,used_today,reset_at,cost_cap_cny)。memory_candidates 废弃：迁移时已有行转 memory_points(type=candidate,epistemic_status=system_inference)后删表，不双轨。
 ### 3.6 迁移与回滚实际机制
 迁移前：完整性检查(PRAGMA integrity_check)+备份文件（带时间戳、校验 SHA）+磁盘空间预检（≥库大小 2 倍+50MB，不足中止并提示不迁移）。迁移在单事务内执行、记录 schema_version 与迁移日志；中断（崩溃/断电）靠事务回滚+启动时检测未完成标记自动恢复备份。数据库损坏：只读打开抢救导出、提示用户、用最近备份恢复并明示数据损失范围，不静默新建空库冒充。旧版本兼容：新列带默认值、旧版 App 打开新库只读降级并提示升级，不写坏数据。回滚：恢复 v2 备份后，迁移后新增事件从 L0 导出文件重放导入（append-only 可重放），新增数据不丢；回滚须用户确认并先导出。迁移失败 App 降级运行（翻译可用、记忆只读），不阻塞主流程。
 
@@ -44,7 +44,7 @@ salience/difficulty/retention/confidence 为初始经验权重非科学结论：
 salience=clamp(.30·log1p(R)/log1p(10)+.20·min(C,5)/5+.15·min(A,3)/3+.20·S+.15·w)；difficulty=clamp(.35·跨天再查率+.25·min(听原文completed,5)/5+.20·min(F,3)/3+.20·(1-间隔归一化))；retention=exp(-Δt/max(1,stability))；confidence=clamp(.4·min(D,5)/5+.3·min(C,4)/4+.3·证据归一化)，显式确认/纠正=1.0，纯推断封顶 0.85。衰减只降权不删。
 
 ## 6. 写入流程
-先写 L0（异步、request_id 幂等、失败重试不阻塞翻译）→聚合 L1（增量+每日全量校验）→关键事件 L2→定期 L3。同词不同上下文保留关系；真实重复操作不去重（§2.1）。
+先写 L0（异步、request_id 幂等、失败重试不阻塞翻译）→聚合 L1（增量+每日全量校验）→关键事件 L2→定期 L3。同词不同上下文保留关系；真实重复操作不去重（§2.1）。dedup_key=request_id 仅防同一逻辑请求重复写入（幂等），不合并用户主动翻译次数、不改事实计数。
 
 ## 7. 删除与匿名化
 级联删 L0（或匿名化保留聚合须用户选）、L1、L2、复习、向量、缓存失效、memory_version 递增；MCP 下次拉取收 tombstone。二次确认，先提示导出。
@@ -59,8 +59,11 @@ salience=clamp(.30·log1p(R)/log1p(10)+.20·min(C,5)/5+.15·min(A,3)/3+.20·S+.1
 ## 10. 冲突与消歧
 优先级：显式纠正>收藏/复习反馈>行为推断>模型自动。sense 为单位语境选义，选不准并列；同形异义 pos+sense_key 分开；OCR 低置信标 ocr_uncertain 不入高发，纠正后合并留证据链。记忆点同 term+type 合并证据，冲突降权 superseded 不删。
 
+## 10.1 信任枚举统一映射
+唯一枚举 epistemic_status：observed_fact/system_inference/user_confirmed/user_correction。旧 trust_level 映射：inferred→system_inference、adopted→observed_fact(adopted=true)、specified→user_confirmed；memories_used.source 同映射输出 confirmed/adopted/inferred 仅为展示别名。纠正=user_correction 最高。
+纠正 scope 可计算定义：global=全部；domain=domain_id 相等；context=context_hash 相等（context_hash=hash(sentence_hash+app_context)，两者组合），匹配不到不生效。
 ## 11. 隐私与六开关
-本地优先；敏感 App 黑名单作用于采集/存储/检索/注入/导出/MCP/第三方模型发送（采集端拦截）；剪贴板不自动读；OCR 本地、context 脱敏；原始上下文默认不外传。六独立开关：关闭采集/关闭检索/关闭注入/关闭 MCP/删除历史/删除记忆，互不替代。默认静默记录，digest 呈现价值，复习推送主动开启。
+本地优先；敏感 App 黑名单作用于采集/存储/检索/注入/导出/MCP/第三方模型发送（采集端拦截）；剪贴板不自动读；OCR 本地、context 脱敏；原始上下文默认不外传。六独立开关：关闭采集/关闭检索/关闭注入/关闭 MCP/删除历史/删除记忆，互不替代。默认静默记录，digest 呈现价值，复习推送主动开启。OCR 默认（可改）：现用 Apple Vision VNRecognizeTextRequest 本地识别，截图不上传云端；识别后文本按翻译引擎发送，敏感 App 截图不采。六开关矩阵：关采集→不写新事件、已有记忆保留可查；关检索→翻译/MCP 不查记忆、统计保留；关注入→可检索展示但不进 prompt/MCP 翻译不注入；关 MCP→远程/stdio 全拒、本地不受影响；删历史→删 L0 与历史、L1 聚合保留匿名；删记忆→级联全删（§7）。
 
 ## 12. MCP 接口
 传输远程 Streamable HTTP(HTTPS) 优先、stdio 本地保留；同一核心服务。翻译工具复用 App 统一业务逻辑，外部 Agent 不得自查记忆拼接。
@@ -78,6 +81,14 @@ Tools：translate_text(scope=translate；输入 text≤5000,source_lang?,target_
 | Muse | 远程 HTTP 架构适配；审批机制不假设 — 未验证 |
 无一标记「实际验证通过」，验证后更新本表。
 
+### 12.4 默认决策（可改，唯一开发者确认后生效）
+1. 远程部署默认：Secure MCP Tunnel/等价隧道优先，不直曝本地端口、不强制自托管付费服务器；认证 OAuth 优先、短期 token/API key 兜底绑定 scope+client；MCP 进程与 App 解耦，MCP 宕机 App 本地翻译完全不受影响（独立进程、超时降级）。
+2. Scope 唯一套：translate/memory.read/feedback.write/preferences.read/subscription.write；translate_text 归 translate。
+3. 工具定版：translate_text(可选 context，translate_with_context 为废弃别名)、lookup_term(get_term_detail 别名)、query_memory、get_high_frequency_terms、get_hard_terms、get_due_reviews、get_user_preferences(get_translation_preferences 废弃别名)、record_feedback、subscribe_memory_digest。
+4. 朗读计数已裁决见 §0.1。
+5. OCR 本地 Vision 不上传（§11）。
+6. MCP 事件写 L0 标 source=mcp:<client>，默认不入个人 L1/L2 学习统计，单独统计、设置可开关纳入。
+补充：每工具 JSON Schema 随 V2 接口冻结附示例；evidence_summary ≤120 字、不含上下文原文、脱敏；跨天再查率=跨天再查次数/总查询，间隔归一化=min(avg_interval_h,720)/720；测试集每类≥20 例、用户标注预期；v3 迁移预计 <1 分钟（万级事件）、不停机、单事务无双写；translate_text 限流单独 30/min+日额度 client_quota；术语形态匹配整词边界+复数/时态/词性形态表、冲突不替换；A/B 词条分桶、每桶≥200 次查询或 4 周；首次授权 App 内弹窗列 scope、用户勾选批准、token 本地生成只显示一次。
 ## 13. 多端同步与成本
 日均100事件≈36MB/年，context 截断500字；每日聚合；向量仅 L1/L2 千级（第四阶段）；冷热分层90天；离线 sync_outbox；事件 append-only 合并、状态重算、纠正时间戳优先；换设备加密导出/云同步（第五阶段）。
 
@@ -88,7 +99,7 @@ Tools：translate_text(scope=translate；输入 text≤5000,source_lang?,target_
 前1–2周体验不降；高发需 D≥2 或 C≥3、难记需跨天再查；分数收缩、confidence 低不强注入；digest 满7天或事件≥50 首发。
 
 ## 16. 复习调度
-FSRS 优先（不规则间隔更准）、SM-2 回退；next_review_at 由 FSRS 算；失败回写 review_fail、difficulty 上调、stability 减半、更新 L2；成功拉长。默认关。
+V1/V2 get_due_reviews 用简单间隔规则（last_seen+1/3/7/14 天且跨天再查过）返回，标注 algorithm=simple；V3 起 FSRS 优先（不规则间隔更准）、SM-2 回退；next_review_at 由 FSRS 算；失败回写 review_fail、difficulty 上调、stability 减半、更新 L2；成功拉长。默认关。
 
 ## 17. Digest
 digest+限频（默认周报）+用户同意；Agent 轮询优先，通知后置；订阅需授权。
@@ -96,7 +107,7 @@ digest+限频（默认周报）+用户同意；Agent 轮询优先，通知后置
 ## 18. 正式开发计划（唯一一套）
 | 阶段 | 范围 | 依赖 | 验收 | 禁止提前 | 确认节点 |
 |---|---|---|---|---|---|
-| 一 | 可靠事件、词条关联、记忆检索、翻译增强、基础反馈 | P0 验收、Schema v3 | §19 矩阵本地入口全过、质量测试集双指标 | MCP、向量、推送、同步 | 用户批准开工；完成停等验收 |
+| V1 | 事件日志+L1 状态+五 MCP 读接口(profile/high_frequency/hard_terms/term_detail/due_reviews)+记忆面板基础+删除/关闭；MCP 翻译工具不在 V1 | P0 验收、Schema v3 | §19 矩阵本地入口全过、质量测试集双指标 | MCP、向量、推送、同步 | 用户批准开工；完成停等验收 |
 | 二 | 记忆提炼、领域偏好、冲突处理、管理界面 | 一的事件质量 | 纠错 scope、面板六开关 | 远程 MCP、复习 | 阶段确认 |
 | 三 | MCP 只读+翻译服务、受控反馈 | 一统一服务、二冲突规则、客户端验证 | §19 MCP 行、越权/幂等用例 | 主动推送、跨设备 | 阶段确认 |
 | 四 | 高级学习、复习调度、向量、主动推送 | 真实复习数据 | FSRS 回写、digest 指标 | — | 阶段确认 |
@@ -140,4 +151,4 @@ digest+限频（默认周报）+用户同意；Agent 轮询优先，通知后置
 - 2026-12-21 初版（四层+10缺口）→ 15项审核修订（§21 附录）→ 本收口版合并入正文删除矛盾旧定义。
 - 关闭：推断口径冲突（§4/5 已改弱信号）；分期双套（§18 唯一）；朗读口径（§0/2.1）；去重吞次数（§2.1）；MCP 缺翻译工具（§12）；requires_user_approval 误作授权（§12.2）；迁移仅恢复备份（§3.6）。
 ## 25. 待用户确认事项
-1. 批准第一阶段开发（范围 §18 一）。2. 远程 MCP 部署形态偏好（隧道/自托管/后置）。3. 记忆面板与 digest 默认开关。确认前不编码、不进 Phase 3 后续、不发布 2.3.0。
+1. 批准第一阶段开发（范围 §18 一）。2. 远程 MCP 部署形态偏好（隧道/自托管/后置）。3. 记忆面板与 digest 默认开关。确认后直接 V1 开发；MCP 翻译工具放 V2/V3（新 scope/额度/审计独立风险批）。未经确认不发布 2.3.0。本项目唯一开发者兼用户，默认方案标注可改、不等会议。
