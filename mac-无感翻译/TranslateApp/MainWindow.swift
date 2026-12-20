@@ -390,13 +390,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
     @objc private func openStatistics() {
         if statisticsWC == nil { statisticsWC = StatisticsWindowController() }
+        statisticsWC?.showWindow(nil)
+        NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
+    }
 
     @objc private func openMemoryPanel() {
         if memoryWC == nil { memoryWC = MemoryPanelWindowController() }
         memoryWC?.showWindow(nil)
-    }
-        statisticsWC?.showWindow(nil)
-        NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
+        NSApp.activate()
     }
 
     // MARK: 语言
