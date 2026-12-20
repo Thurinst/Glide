@@ -83,10 +83,15 @@ struct StatisticsSummary {
     /// 语言方向分布，键如 "en->zh"（仅翻译事件）。
     var directionCounts: [String: Int64] = [:]
     /// 统计起始时间：首个真实事件时间；无事件为 nil。不伪造历史。
-    /// 听过原文的词（词+次数，降序，随档位）
+    /// 听过原文的词（词+次数，降序，随档位；仅前
+    /// StatisticsService.playedWordsDisplayLimit 个，统计页不全量展示历史）
     var playedOriginalWords: [PlayedWord] = []
-    /// 听过译文的词（词+次数，降序，随档位）
+    /// 当前时间窗口内听过原文的词条总数（distinct form），可大于展示数
+    var playedOriginalTotal: Int64 = 0
+    /// 听过译文的词（同上，仅前 N 个）
     var playedTranslationWords: [PlayedWord] = []
+    /// 当前时间窗口内听过译文的词条总数（distinct form）
+    var playedTranslationTotal: Int64 = 0
     var statisticsStartAt: Date?
     var isEmpty: Bool {
         translationCount == 0 && playOriginalCount == 0 && playTranslationCount == 0
@@ -99,6 +104,29 @@ extension Notification.Name {
 }
 
 final class StatisticsService {
+    /// 统计页每类「听过的词」最多展示个数；其余只报总数，
+    /// 历史本体不在统计页全量罗列（越积越长且无分组价值）。
+    static let playedWordsDisplayLimit = 20
+    /// 单条展示文本上限（字符）：长句/段落截断省略，避免整句历史刷屏；
+    /// 完整文本仍在历史/记忆面板可查，统计页只作概览。
+    static let playedWordTextLimit = 60
+
+    /// 展示用截断：超限保留前 N 字符加省略号。
+    static func truncatedPlayedWordText(_ text: String,
+                                        maxCharacters: Int = playedWordTextLimit) -> String {
+        guard text.count > maxCharacters else { return text }
+        return String(text.prefix(maxCharacters)) + "…"
+    }
+
+    /// 列表标题：标注当前时间窗口与总数，截断时明示仅显示前 N。
+    static func playedWordsTitle(_ name: String, range: StatisticsRange,
+                                 shown: Int, total: Int64) -> String {
+        if total > Int64(shown) {
+            return "\(name)（\(range.displayName) · 共 \(total) 个，仅显示前 \(shown)）"
+        }
+        return "\(name)（\(range.displayName) · 共 \(total) 个）"
+    }
+
     private let db: Database
     /// 隐私门（DataLayer 注入）：关闭采集/排除 App 时不写事件
     var settings: MemorySettings?
@@ -464,8 +492,13 @@ final class StatisticsService {
             let key = "\(row["source_lang"]?.stringValue ?? "")->\(row["target_lang"]?.stringValue ?? "")"
             result.directionCounts[key] = row["c"]?.intValue ?? 0
         }
-        result.playedOriginalWords = playedWords(type: "play_original", startValue: startValue)
-        result.playedTranslationWords = playedWords(type: "play_translation", startValue: startValue)
+        // 听过的词与上方计数共用同一时间窗口起点，随顶部档位同步过滤
+        let original = playedWords(type: "play_original", startValue: startValue)
+        result.playedOriginalWords = original.words
+        result.playedOriginalTotal = original.total
+        let translation = playedWords(type: "play_translation", startValue: startValue)
+        result.playedTranslationWords = translation.words
+        result.playedTranslationTotal = translation.total
         if let first = (try? db.query(
             "SELECT MIN(occurred_at) AS t FROM behavior_events;"))?.first?["t"]?.doubleValue {
             result.statisticsStartAt = Date(timeIntervalSince1970: first)
@@ -473,8 +506,16 @@ final class StatisticsService {
         return result
     }
 
-    /// 某类播放事件按词形聚合（事件写入时已关联 form_id），次数降序。
-    private func playedWords(type: String, startValue: Double) -> [PlayedWord] {
+    /// 某类播放事件按词形聚合（事件写入时已关联 form_id），次数降序；
+    /// 只取前 playedWordsDisplayLimit 个，并返回窗口内词条总数供标注。
+    private func playedWords(type: String, startValue: Double)
+        -> (words: [PlayedWord], total: Int64) {
+        let total = (try? db.query(
+            """
+            SELECT COUNT(DISTINCT form_id) AS c FROM behavior_events
+            WHERE occurred_at >= ? AND type = ? AND trigger = 'manual'
+              AND form_id IS NOT NULL;
+            """, [.double(startValue), .text(type)]))?.first?["c"]?.intValue ?? 0
         let rows = (try? db.query(
             """
             SELECT wf.form AS word, COUNT(*) AS c
@@ -483,11 +524,12 @@ final class StatisticsService {
             WHERE be.occurred_at >= ? AND be.type = ? AND be.trigger = 'manual'
             GROUP BY be.form_id, wf.form
             ORDER BY c DESC, MAX(be.occurred_at) DESC
-            LIMIT 50;
+            LIMIT \(Self.playedWordsDisplayLimit);
             """, [.double(startValue), .text(type)])) ?? []
-        return rows.compactMap { row in
+        let words = rows.compactMap { row -> PlayedWord? in
             guard let word = row["word"]?.stringValue, !word.isEmpty else { return nil }
             return PlayedWord(text: word, count: row["c"]?.intValue ?? 0)
         }
+        return (words, total)
     }
 }

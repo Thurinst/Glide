@@ -6,7 +6,9 @@ final class StatisticsWindowController: NSWindowController {
     private let rangeControl = NSSegmentedControl(
         labels: [StatisticsRange.today, .week, .month, .last7Days, .last30Days, .last90Days, .all].map(\.displayName),
         trackingMode: .selectOne, target: nil, action: nil)
-    private let bodyLabel = NSTextField(labelWithString: "")
+    // 正文用 NSTextView 而非 NSTextField：文本容器宽度跟随滚动区，
+    // 长句必然换行，不会像 label 那样按固有宽度撑出窗口横向溢出。
+    private let bodyView = NSTextView()
     private let footnoteLabel = NSTextField(labelWithString: "")
     private var changeObserver: NSObjectProtocol?
     private var reloadGeneration = 0
@@ -37,11 +39,22 @@ final class StatisticsWindowController: NSWindowController {
         rangeControl.target = self
         rangeControl.action = #selector(rangeChanged)
         rangeControl.translatesAutoresizingMaskIntoConstraints = false
-        bodyLabel.font = DesignSystem.outputFont
-        bodyLabel.lineBreakMode = .byWordWrapping
-        bodyLabel.usesSingleLineMode = false
-        bodyLabel.cell?.wraps = true
-        bodyLabel.translatesAutoresizingMaskIntoConstraints = false
+        bodyView.isEditable = false
+        bodyView.isSelectable = true
+        bodyView.drawsBackground = false
+        bodyView.font = DesignSystem.outputFont
+        bodyView.textContainerInset = .zero
+        bodyView.textContainer?.lineFragmentPadding = 0
+        // 容器宽度跟随可见区且只纵向无限高：长文本自动折行，禁止横滚
+        bodyView.textContainer?.widthTracksTextView = true
+        bodyView.textContainer?.heightTracksTextView = false
+        bodyView.isHorizontallyResizable = false
+        bodyView.isVerticallyResizable = true
+        bodyView.autoresizingMask = [.width]
+        bodyView.frame = NSRect(x: 0, y: 0, width: 420, height: 300)
+        bodyView.minSize = NSSize(width: 0, height: 300)
+        bodyView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                  height: CGFloat.greatestFiniteMagnitude)
         footnoteLabel.font = DesignSystem.hintFont
         footnoteLabel.textColor = DesignSystem.secondaryText
         footnoteLabel.lineBreakMode = .byWordWrapping
@@ -50,15 +63,11 @@ final class StatisticsWindowController: NSWindowController {
         footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.documentView = bodyLabel
-        NSLayoutConstraint.activate([
-            bodyLabel.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            bodyLabel.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            bodyLabel.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            bodyLabel.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
-        ])
+        scroll.documentView = bodyView
         let stack = NSStackView(views: [rangeControl, scroll, footnoteLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -86,7 +95,7 @@ final class StatisticsWindowController: NSWindowController {
     private func reload(quiet: Bool = false) {
         let ranges: [StatisticsRange] = [.today, .week, .month, .last7Days, .last30Days, .last90Days, .all]
         let range = ranges[min(max(0, rangeControl.selectedSegment), ranges.count - 1)]
-        if !quiet { bodyLabel.stringValue = "加载中…" }
+        if !quiet { bodyView.string = "加载中…" }
         reloadGeneration += 1
         let generation = reloadGeneration
         // 查询走后台队列，不阻塞主线程；过期结果丢弃防覆盖新数据
@@ -102,9 +111,11 @@ final class StatisticsWindowController: NSWindowController {
 
     private func render(summary: StatisticsSummary, range: StatisticsRange) {
         if summary.isEmpty {
-            bodyLabel.stringValue = "暂无统计数据\n\n翻译或朗读后，这里会显示\(range.displayName)的次数。"
+            bodyView.string = "暂无统计数据\n\n翻译或朗读后，这里会显示\(range.displayName)的次数。"
         } else {
             var lines: [String] = []
+            // 全部数字与下方列表共用顶部所选时间窗口，标题明示避免误读为全量历史
+            lines.append("时间窗口：\(range.displayName)")
             lines.append("翻译次数：\(summary.translationCount)")
             lines.append("原文朗读：\(summary.playOriginalCount)")
             lines.append("译文朗读：\(summary.playTranslationCount)")
@@ -121,21 +132,15 @@ final class StatisticsWindowController: NSWindowController {
                     lines.append("  \(Self.directionLabel(dir))：\(count)")
                 }
             }
-            if !summary.playedOriginalWords.isEmpty {
-                lines.append("")
-                lines.append("听过原文的词")
-                for w in summary.playedOriginalWords {
-                    lines.append("  \(w.text)：\(w.count) 次")
-                }
-            }
-            if !summary.playedTranslationWords.isEmpty {
-                lines.append("")
-                lines.append("听过译文的词")
-                for w in summary.playedTranslationWords {
-                    lines.append("  \(w.text)：\(w.count) 次")
-                }
-            }
-            bodyLabel.stringValue = lines.joined(separator: "\n")
+            // 每类只展示 Top N 并标注窗口与总数；长句截断省略，
+            // 历史本体不在统计页全量罗列（完整记录看历史/记忆面板）。
+            appendPlayedWords(&lines, name: "听过原文的词", range: range,
+                              words: summary.playedOriginalWords,
+                              total: summary.playedOriginalTotal)
+            appendPlayedWords(&lines, name: "听过译文的词", range: range,
+                              words: summary.playedTranslationWords,
+                              total: summary.playedTranslationTotal)
+            bodyView.string = lines.joined(separator: "\n")
         }
         if let start = summary.statisticsStartAt {
             let f = DateFormatter()
@@ -144,6 +149,22 @@ final class StatisticsWindowController: NSWindowController {
                 "统计自 \(f.string(from: start)) 起（本地时区，周以周一为始）。此前历史不计入，未做推算。"
         } else {
             footnoteLabel.stringValue = "统计自首次翻译或朗读起（本地时区，周以周一为始）。"
+        }
+    }
+
+    private func appendPlayedWords(_ lines: inout [String], name: String,
+                                   range: StatisticsRange,
+                                   words: [PlayedWord], total: Int64) {
+        guard !words.isEmpty else { return }
+        lines.append("")
+        lines.append(StatisticsService.playedWordsTitle(
+            name, range: range, shown: words.count, total: total))
+        for w in words {
+            let text = StatisticsService.truncatedPlayedWordText(w.text)
+            lines.append("  \(text)：\(w.count) 次")
+        }
+        if total > Int64(words.count) {
+            lines.append("  …其余 \(total - Int64(words.count)) 个未显示（切换上方时间窗口查看不同范围）")
         }
     }
 

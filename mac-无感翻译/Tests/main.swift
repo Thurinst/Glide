@@ -437,6 +437,42 @@ do {
           "stats played translation words linked")
     check(stats.summary(range: .today).playedOriginalWords.first?.count == 2,
           "stats played words follow range")
+    // 列表限量与总数：25 个新词 + 既有「你好」，只展示 Top20、总数报全
+    for i in 0..<25 {
+        _ = try stats.recordPlaybackSuccessSync(
+            text: "playedword\(i)", kind: .translation,
+            trigger: "manual", entry: "popup")
+    }
+    let capped = stats.summary(range: .today)
+    check(capped.playedTranslationWords.count
+            == StatisticsService.playedWordsDisplayLimit,
+          "stats played words capped at display limit")
+    check(capped.playedTranslationTotal == 26,
+          "stats played words total distinct in window")
+    // 窗口过滤：8 天前听过的词不进今日列表，进累计与近90天
+    _ = try stats.recordPlaybackSuccessSync(
+        text: "ancientword", kind: .original, trigger: "manual",
+        entry: "popup", occurredAt: Date().addingTimeInterval(-8 * 24 * 3600))
+    check(!stats.summary(range: .today).playedOriginalWords
+            .contains { $0.text == "ancientword" }
+          && stats.summary(range: .today).playedOriginalTotal == 1,
+          "stats played words today excludes old")
+    check(stats.summary(range: .all).playedOriginalTotal == 2
+          && stats.summary(range: .last90Days).playedOriginalWords
+            .contains { $0.text == "ancientword" },
+          "stats played words all/last90 include old")
+    // 长句截断与标题标注（窗口+总数+仅显示前N）
+    let longText = String(repeating: "a", count: 100)
+    check(StatisticsService.truncatedPlayedWordText(longText).count
+            == StatisticsService.playedWordTextLimit + 1
+          && StatisticsService.truncatedPlayedWordText("hello") == "hello",
+          "stats played word text truncated with ellipsis")
+    check(StatisticsService.playedWordsTitle(
+            "听过译文的词", range: .today, shown: 20, total: 26)
+            .contains("今日") && StatisticsService.playedWordsTitle(
+            "听过译文的词", range: .today, shown: 20, total: 26)
+            .contains("共 26 个，仅显示前 20"),
+          "stats played words title labels window and cap")
 
     // 时间窗：旧事件（8 天前）不进今日/本周，进累计
     let old = Date().addingTimeInterval(-8 * 24 * 3600)
