@@ -485,7 +485,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                         return nil
                     }
                     self.setAlternatesText(alternates.joined(separator: "\n"))
-                    if TranslateSettings.shared.autoSpeak { self.speakOutput(trigger: "auto") }
+                    if TranslateSettings.shared.autoSpeak { self.speakOutputWithTrigger( "auto") }
                 case .failure(let error):
                     self.setOutputTextProgrammatically("")
                     self.setStatus("翻译失败：\(error.localizedDescription)", isError: true)
@@ -542,9 +542,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         setStatus("已复制译文")
     }
 
-    @objc private func speakOutput() { speakOutput(trigger: "manual") }
+    @objc private func speakOutput() { speakOutputWithTrigger( "manual") }
 
-    private func speakOutput(trigger: String) {
+    private func speakOutputWithTrigger( String) {
         guard !outputView.string.isEmpty else { return }
         SpeechService.shared.speak(outputView.string, language: selectedTarget() == "en" ? "en-US" : "zh-CN",
                                    kind: .translation, trigger: trigger, entry: "main_window")
