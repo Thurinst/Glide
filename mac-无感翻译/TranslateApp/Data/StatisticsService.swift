@@ -32,12 +32,21 @@ enum PlaybackKind: String {
 }
 
 enum StatisticsRange: String, CaseIterable {
-    case today, week, month, all
+    case today, week, month, last7Days, last30Days, last90Days, all
     var displayName: String {
         switch self {
         case .today: return "今日"
+        case .last7Days:
+            return now.addingTimeInterval(-7 * 86400)
+        case .last30Days:
+            return now.addingTimeInterval(-30 * 86400)
+        case .last90Days:
+            return now.addingTimeInterval(-90 * 86400)
         case .week: return "本周"
         case .month: return "本月"
+        case .last7Days: return "近7天"
+        case .last30Days: return "近30天"
+        case .last90Days: return "近90天"
         case .all: return "累计"
         }
     }
@@ -50,6 +59,12 @@ enum StatisticsRange: String, CaseIterable {
             return calendar.startOfDay(for: now)
         case .month:
             return calendar.date(from: calendar.dateComponents([.year, .month], from: now))
+        case .last7Days:
+            return now.addingTimeInterval(-7 * 86400)
+        case .last30Days:
+            return now.addingTimeInterval(-30 * 86400)
+        case .last90Days:
+            return now.addingTimeInterval(-90 * 86400)
         case .week:
             var cal = calendar
             cal.firstWeekday = 2 // 周一
@@ -68,6 +83,8 @@ struct StatisticsSummary {
     var translationCount: Int64 = 0
     var playOriginalCount: Int64 = 0
     var playTranslationCount: Int64 = 0
+    /// 自动播放次数（单独记，不冒充手动点击）
+    var autoPlayCount: Int64 = 0
     var categoryCounts: [TextCategory: Int64] = [:]
     /// 语言方向分布，键如 "en->zh"（仅翻译事件）。
     var directionCounts: [String: Int64] = [:]
@@ -89,6 +106,12 @@ extension Notification.Name {
 
 final class StatisticsService {
     private let db: Database
+    /// 隐私门（DataLayer 注入）：关闭采集/排除 App 时不写事件
+    var settings: MemorySettings?
+    /// L1 聚合回调（DataLayer 注入 MemoryService.recomputeTerm）
+    var onTermEvent: ((String) throws -> Void)?
+    /// 本次启动会话 ID（L0 session_id）
+    let sessionID = UUID().uuidString
     private let queue = DispatchQueue(label: "com.pudding.wuganfanyi.statistics")
     private(set) var lastError: String?
 
@@ -132,24 +155,31 @@ final class StatisticsService {
     // MARK: 记录（异步入口，UI 调用）
 
     func recordTranslationSuccess(text: String, sourceLang: String,
-                                  targetLang: String, entry: String) {
+                                  targetLang: String, entry: String,
+                                  translationText: String = "",
+                                  engine: String = "", sourceApp: String = "",
+                                  requestID: String = "") {
         queue.async { [weak self] in
             guard let self else { return }
             do {
                 try self.recordTranslationSuccessSync(
-                    text: text, sourceLang: sourceLang, targetLang: targetLang, entry: entry)
+                    text: text, sourceLang: sourceLang, targetLang: targetLang,
+                    entry: entry, translationText: translationText,
+                    engine: engine, sourceApp: sourceApp, requestID: requestID)
                 NotificationCenter.default.post(name: .statisticsDidChange, object: nil)
             } catch { self.lastError = "\(error)" }
         }
     }
 
     func recordPlaybackSuccess(text: String, kind: PlaybackKind,
-                               trigger: String, entry: String) {
+                               trigger: String, entry: String,
+                               sourceApp: String = "", lang: String = "") {
         queue.async { [weak self] in
             guard let self else { return }
             do {
                 try self.recordPlaybackSuccessSync(
-                    text: text, kind: kind, trigger: trigger, entry: entry)
+                    text: text, kind: kind, trigger: trigger, entry: entry,
+                    sourceApp: sourceApp, lang: lang)
                 NotificationCenter.default.post(name: .statisticsDidChange, object: nil)
             } catch { self.lastError = "\(error)" }
         }
@@ -163,42 +193,134 @@ final class StatisticsService {
     @discardableResult
     func recordTranslationSuccessSync(text: String, sourceLang: String,
                                       targetLang: String, entry: String,
-                                      occurredAt: Date = Date()) throws -> Bool {
+                                      occurredAt: Date = Date(),
+                                      translationText: String = "",
+                                      engine: String = "",
+                                      sourceApp: String = "",
+                                      requestID: String = "") throws -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        if let settings, !settings.shouldCollect(appContext: sourceApp) {
+            return false
+        }
         let category = Self.classify(trimmed)
+        let lemma = Self.normalizedForm(trimmed)
+        let sentenceHash = MemoryService.sentenceHash(for: trimmed)
         let event = BehaviorEvent(
-            type: category.eventType, text: trimmed, occurredAt: occurredAt,
+            id: requestID.isEmpty ? UUID().uuidString : requestID,
+            type: category.eventType, text: trimmed, sourceApp: sourceApp,
+            occurredAt: occurredAt,
             entry: entry, sourceLang: sourceLang, targetLang: targetLang,
-            category: category.rawValue, trigger: "")
+            category: category.rawValue, trigger: "manual",
+            requestID: requestID, sessionID: sessionID,
+            windowID: entry == "main_window" || entry == "main_window_reverse"
+                ? "main_window" : "popup",
+            termID: MemoryService.termID(lemma: lemma, lang: sourceLang,
+                                         category: category.rawValue,
+                                         sentenceHash: sentenceHash),
+            surface: trimmed, lemma: lemma, lang: sourceLang,
+            sentenceHash: sentenceHash, appContext: sourceApp,
+            translationText: translationText, engine: engine,
+            result: "success")
         return try writeEventWithForm(event)
     }
 
     @discardableResult
+    /// 朗读记录：manual=喇叭点击（点击即计），auto=自动播放（单独记不冒充点击）。
     func recordPlaybackSuccessSync(text: String, kind: PlaybackKind,
                                    trigger: String, entry: String,
-                                   occurredAt: Date = Date()) throws -> Bool {
+                                   occurredAt: Date = Date(),
+                                   sourceApp: String = "",
+                                   lang: String = "") throws -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
+        if let settings, !settings.shouldCollect(appContext: sourceApp) {
+            return false
+        }
+        let category = Self.classify(trimmed)
+        let lemma = Self.normalizedForm(trimmed)
+        let sentenceHash = MemoryService.sentenceHash(for: trimmed)
         let event = BehaviorEvent(
-            type: kind.eventType, text: trimmed, occurredAt: occurredAt,
-            entry: entry, sourceLang: "", targetLang: "",
-            category: Self.classify(trimmed).rawValue, trigger: trigger)
+            type: kind.eventType, text: trimmed, sourceApp: sourceApp,
+            occurredAt: occurredAt,
+            entry: entry, sourceLang: lang, targetLang: "",
+            category: category.rawValue, trigger: trigger,
+            sessionID: sessionID,
+            windowID: entry.hasPrefix("main_window") ? "main_window" : "popup",
+            termID: MemoryService.termID(lemma: lemma, lang: lang,
+                                         category: category.rawValue,
+                                         sentenceHash: sentenceHash),
+            surface: trimmed, lemma: lemma, lang: lang,
+            sentenceHash: sentenceHash, appContext: sourceApp,
+            result: "success")
         return try writeEventWithForm(event)
+    }
+
+    /// 播放完成信号（额外学习信号，不替代点击计数）：didFinish 时记录。
+    @discardableResult
+    func recordPlaybackCompletedSync(text: String, kind: PlaybackKind,
+                                     entry: String, durationMs: Int64,
+                                     occurredAt: Date = Date(),
+                                     sourceApp: String = "",
+                                     lang: String = "") throws -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if let settings, !settings.shouldCollect(appContext: sourceApp) {
+            return false
+        }
+        let category = Self.classify(trimmed)
+        let lemma = Self.normalizedForm(trimmed)
+        let sentenceHash = MemoryService.sentenceHash(for: trimmed)
+        let event = BehaviorEvent(
+            type: kind == .original ? .playOriginalCompleted
+                                    : .playTranslationCompleted,
+            text: trimmed, sourceApp: sourceApp, occurredAt: occurredAt,
+            entry: entry, sourceLang: lang, targetLang: "",
+            category: category.rawValue, trigger: "manual",
+            sessionID: sessionID,
+            windowID: entry.hasPrefix("main_window") ? "main_window" : "popup",
+            termID: MemoryService.termID(lemma: lemma, lang: lang,
+                                         category: category.rawValue,
+                                         sentenceHash: sentenceHash),
+            surface: trimmed, lemma: lemma, lang: lang,
+            sentenceHash: sentenceHash, appContext: sourceApp,
+            playDurationMs: durationMs, playCompleted: true,
+            playThresholdMet: durationMs >= 2000, result: "success")
+        return try writeEventWithForm(event)
+    }
+
+    func recordPlaybackCompleted(text: String, kind: PlaybackKind,
+                                 entry: String, durationMs: Int64,
+                                 sourceApp: String = "", lang: String = "") {
+        queue.async { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try self.recordPlaybackCompletedSync(
+                    text: text, kind: kind, entry: entry,
+                    durationMs: durationMs, sourceApp: sourceApp, lang: lang)
+                NotificationCenter.default.post(
+                    name: .statisticsDidChange, object: nil)
+            } catch { self.lastError = "\(error)" }
+        }
     }
 
     /// 解析/创建 lexeme+word_form（form_id 必填），同事务写事件并增量聚合。
     private func writeEventWithForm(_ event: BehaviorEvent) throws -> Bool {
         guard event.isValid else { return false }
-        return try db.transactionReturning {
+        let inserted: Bool = try db.transactionReturning {
             let formID = try resolveFormID(for: event.text)
-            let inserted = try db.execute(
+            let changed = try db.execute(
                 """
                 INSERT OR IGNORE INTO behavior_events
                 (id, type, text, form_id, sense_id, domain, source_app,
                  occurred_at, recorded_at, entry, source_lang, target_lang,
-                 category, trigger)
-                VALUES(?, ?, ?, ?, NULL, '', ?, ?, ?, ?, ?, ?, ?, ?);
+                 category, trigger, request_id, session_id, window_id,
+                 source, action, term_id, surface, lemma, lang,
+                 sentence_hash, app_context, play_duration_ms,
+                 play_completed, play_threshold_met, translation_text,
+                 engine, result)
+                VALUES(?, ?, ?, ?, NULL, '', ?, ?, ?, ?, ?, ?, ?, ?,
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                 """,
                 [.text(event.id), .text(event.type.rawValue), .text(event.text),
                  .text(formID), .text(event.sourceApp),
@@ -206,11 +328,29 @@ final class StatisticsService {
                  .double(Date().timeIntervalSince1970),
                  .text(event.entry), .text(event.sourceLang),
                  .text(event.targetLang), .text(event.category),
-                 .text(event.trigger)])
-            guard inserted > 0 else { return false } // 同 ID 重复不重复计数
+                 .text(event.trigger), .text(event.requestID),
+                 .text(event.sessionID), .text(event.windowID),
+                 .text(event.source), .text(event.action),
+                 .text(event.termID), .text(event.surface),
+                 .text(event.lemma), .text(event.lang),
+                 .text(event.sentenceHash), .text(event.appContext),
+                 .int(event.playDurationMs),
+                 .int(event.playCompleted ? 1 : 0),
+                 .int(event.playThresholdMet ? 1 : 0),
+                 .text(event.translationText), .text(event.engine),
+                 .text(event.result)])
+            // 同 request_id 重复执行（重试/重复回调）幂等，不重复计数；
+            // 用户真实重复操作每次新 request_id，照常计数。
+            guard changed > 0 else { return false }
             try incrementAggregate(formID: formID, event: event)
             return true
         }
+        if inserted, !event.termID.isEmpty {
+            // L1 聚合失败不回滚 L0 事实，记 lastError，可全量重算修复
+            do { try onTermEvent?(event.termID) }
+            catch { lastError = "L1聚合失败: \(error)" }
+        }
+        return inserted
     }
 
     private func resolveFormID(for text: String) throws -> String {
@@ -275,8 +415,8 @@ final class StatisticsService {
             """,
             [.text(formID),
              .int(isQuery ? 1 : 0),
-             .int(event.type == .playOriginal ? 1 : 0),
-             .int(event.type == .playTranslation ? 1 : 0),
+             .int(event.type == .playOriginal && event.trigger == "manual" ? 1 : 0),
+             .int(event.type == .playTranslation && event.trigger == "manual" ? 1 : 0),
              isQuery ? .double(at) : .null,
              isQuery ? .double(at) : .null,
              .double(Date().timeIntervalSince1970)])
@@ -298,13 +438,15 @@ final class StatisticsService {
             """
             SELECT
               SUM(CASE WHEN type IN ('query_word','query_phrase','query_sentence','query_paragraph') THEN 1 ELSE 0 END) AS q,
-              SUM(CASE WHEN type = 'play_original' THEN 1 ELSE 0 END) AS po,
-              SUM(CASE WHEN type = 'play_translation' THEN 1 ELSE 0 END) AS pt
+              SUM(CASE WHEN type = 'play_original' AND trigger = 'manual' THEN 1 ELSE 0 END) AS po,
+              SUM(CASE WHEN type = 'play_translation' AND trigger = 'manual' THEN 1 ELSE 0 END) AS pt,
+              SUM(CASE WHEN type IN ('play_original','play_translation') AND trigger = 'auto' THEN 1 ELSE 0 END) AS ap
             FROM behavior_events WHERE occurred_at >= ?;
             """, [.double(startValue)])) ?? []
         result.translationCount = rows.first?["q"]?.intValue ?? 0
         result.playOriginalCount = rows.first?["po"]?.intValue ?? 0
         result.playTranslationCount = rows.first?["pt"]?.intValue ?? 0
+        result.autoPlayCount = rows.first?["ap"]?.intValue ?? 0
 
         let catRows = (try? db.query(
             """
@@ -344,7 +486,7 @@ final class StatisticsService {
             SELECT wf.form AS word, COUNT(*) AS c
             FROM behavior_events be
             JOIN word_forms wf ON wf.id = be.form_id
-            WHERE be.occurred_at >= ? AND be.type = ?
+            WHERE be.occurred_at >= ? AND be.type = ? AND be.trigger = 'manual'
             GROUP BY be.form_id, wf.form
             ORDER BY c DESC, MAX(be.occurred_at) DESC
             LIMIT 50;

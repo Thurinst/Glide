@@ -6,7 +6,8 @@ import ApplicationServices
 /// 防误触：只有拖拽选词（鼠标按下后移动过）才走 Cmd+C 兜底；单纯点一下（点文件名、点空白处）只读 AX，
 /// 避免把文件名、文件路径或别处残留的选中文字当成划词翻译。
 final class SelectionMonitor {
-    var onSelectedText: ((String, NSPoint) -> Void)?
+    /// (文本, 位置, 入口 source: selection/double_click/copy)
+    var onSelectedText: ((String, NSPoint, String) -> Void)?
     /// 模拟 Cmd+C 结束后通知外部同步剪贴板监听的 changeCount，
     /// 避免「复制翻译」把我们自己复制/恢复的内容当成用户复制再触发一次
     var onClipboardSettled: (() -> Void)?
@@ -82,7 +83,9 @@ final class SelectionMonitor {
             // 双击选词用复制通道核对选区：有些 App（如 WorkBuddy）的 AX 选区位置偏一格，
             // 读出来会带上前面的标点、丢掉最后一个字母，复制结果才是真实选区
             scheduleFetch(allowClipboardFallback: allowClipboardFallback,
-                          verifyWithClipboard: multiClick && !dragged)
+                          verifyWithClipboard: multiClick && !dragged,
+                          source: multiClick && !dragged
+                              ? "double_click" : "selection")
         } else {
             lastText = ""
         }
@@ -93,14 +96,16 @@ final class SelectionMonitor {
     /// 旧的读取若照常执行，可能读到中间状态或覆盖新选择。
     /// 记下松开时的前台 App：读取前若已切换到别的 App（如双击文件打开了新 App），
     /// 这次选词意图已失效，放弃读取，避免把 Cmd+C 发到新 App 里。
-    private func scheduleFetch(allowClipboardFallback: Bool, verifyWithClipboard: Bool = false) {
+    private func scheduleFetch(allowClipboardFallback: Bool, verifyWithClipboard: Bool = false,
+                               source: String = "selection") {
         pendingFetch?.cancel()
         let expectedBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let item = DispatchWorkItem { [weak self] in
             self?.pendingFetch = nil
             self?.fetchSelectedText(allowClipboardFallback: allowClipboardFallback,
                                     expectedBundleID: expectedBundleID,
-                                    verifyWithClipboard: verifyWithClipboard)
+                                    verifyWithClipboard: verifyWithClipboard,
+                                    source: source)
         }
         pendingFetch = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: item)
@@ -108,7 +113,7 @@ final class SelectionMonitor {
 
     /// 手动触发：翻译剪贴板 / 当前选中（快捷键用）
     func translateClipboardOrSelection() {
-        fetchSelectedText(forceClipboardFallback: true)
+        fetchSelectedText(forceClipboardFallback: true, source: "copy")
     }
 
     /// 某段文字已经进入翻译（点「译」按钮、快捷键、复制触发）时记下，
@@ -119,7 +124,8 @@ final class SelectionMonitor {
     }
 
     private func fetchSelectedText(forceClipboardFallback: Bool = false, allowClipboardFallback: Bool = true,
-                                   expectedBundleID: String? = nil, verifyWithClipboard: Bool = false) {
+                                   expectedBundleID: String? = nil, verifyWithClipboard: Bool = false,
+                                   source: String = "selection") {
         if let expectedBundleID,
            NSWorkspace.shared.frontmostApplication?.bundleIdentifier != expectedBundleID {
             return
@@ -130,14 +136,14 @@ final class SelectionMonitor {
             // 用复制结果核对：一致恢复原剪贴板，不一致以复制结果为准
             if allowClipboardFallback && shouldUseClipboardFallback()
                 && (verifyWithClipboard || Self.looksShifted(text)) {
-                clipboardFallback(at: mouse, axText: text)
+                clipboardFallback(at: mouse, axText: text, source: source)
             } else {
-                deliver(text, at: mouse)
+                deliver(text, at: mouse, source: source)
             }
             return
         }
         if forceClipboardFallback || (allowClipboardFallback && shouldUseClipboardFallback()) {
-            clipboardFallback(at: mouse)
+            clipboardFallback(at: mouse, source: source)
         } else {
             // 当前没有选中文字（点空白处取消选择等）：清掉去重记录，
             // 之后再选同一段文字也能正常出「译」按钮
@@ -145,7 +151,7 @@ final class SelectionMonitor {
         }
     }
 
-    private func deliver(_ text: String, at point: NSPoint) {
+    private func deliver(_ text: String, at point: NSPoint, source: String = "selection") {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t.count >= 1, t.count <= 5000 else { return }
         // 选中的是一串网址（如 https://...、www.xxx.com、xxx.com）不翻译
@@ -155,7 +161,7 @@ final class SelectionMonitor {
         if t == lastText && Date().timeIntervalSince(lastDeliverTime) < 1.0 { return }
         lastText = t
         lastDeliverTime = Date()
-        onSelectedText?(t, point)
+        onSelectedText?(t, point, source)
     }
 
     // MARK: Accessibility 读取选中文本
@@ -207,9 +213,10 @@ final class SelectionMonitor {
     /// axText 非 nil 时是核对模式：AX 已读到文字，用复制结果验证。
     /// 一致则恢复原剪贴板、用 AX 文字；不一致以复制结果为准（留在剪贴板）；
     /// 复制失败或被过滤则恢复原剪贴板、退回 AX 文字。
-    private func clipboardFallback(at point: NSPoint, axText: String? = nil) {
+    private func clipboardFallback(at point: NSPoint, axText: String? = nil,
+                                   source: String = "selection") {
         guard !clipboardFallbackInFlight else {
-            if let axText { deliver(axText, at: point) }
+            if let axText { deliver(axText, at: point, source: source) }
             return
         }
         clipboardFallbackInFlight = true
@@ -242,7 +249,7 @@ final class SelectionMonitor {
             // 恢复旧剪贴板；核对模式退回 AX 文字，纯兜底模式直接放弃
             func giveUp() {
                 restoreOldClipboard()
-                if let axText { self.deliver(axText, at: point) }
+                if let axText { self.deliver(axText, at: point, source: source) }
             }
             guard pb.changeCount != oldChangeCount,
                   let s = pb.string(forType: .string),
@@ -271,14 +278,14 @@ final class SelectionMonitor {
                 if copied == ax {
                     // 核对一致：恢复原剪贴板，不打扰用户
                     restoreOldClipboard()
-                    self.deliver(axText, at: point)
+                    self.deliver(axText, at: point, source: source)
                 } else {
                     // AX 读偏了：以复制结果为准，剪贴板留着真实选区
-                    self.deliver(s, at: point)
+                    self.deliver(s, at: point, source: source)
                 }
             } else {
                 // 复制成功：剪贴板就留着新内容（用户刚按了复制，符合直觉），直接翻译
-                self.deliver(s, at: point)
+                self.deliver(s, at: point, source: source)
             }
         }
     }

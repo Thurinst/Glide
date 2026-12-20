@@ -4,11 +4,12 @@ import Foundation
 /// 每次结构变更：currentVersion +1，新增 migrations[新版本]，禁止改已发布迁移。
 
 enum Schema {
-    static let currentVersion = 2
+    static let currentVersion = 3
 
     static let migrations: [Int: [String]] = [
         1: v1,
         2: v2,
+        3: v3,
     ]
 
     /// v2（Phase 3 统计闭环）：事件加入口/语言方向/分类/触发方式列，全部带默认值，
@@ -21,6 +22,199 @@ enum Schema {
         "ALTER TABLE behavior_events ADD COLUMN trigger TEXT NOT NULL DEFAULT '';",
         "CREATE INDEX IF NOT EXISTS idx_events_category_time ON behavior_events(category, occurred_at);",
         "CREATE INDEX IF NOT EXISTS idx_events_entry_time ON behavior_events(entry, occurred_at);",
+    ]
+
+    /// v3（记忆系统 V1）：L0 事件补全字段 + L1 term_state/term_contexts +
+    /// memory_points（承接 memory_candidates 后删旧表）+ 隐私排除表等。
+    /// 旧事件只做可推导回填（source/action/surface/lemma/lang/app_context/request_id=id），
+    /// 不伪造上下文与播放完成等未知事实（保持空/0）。
+    private static let v3: [String] = [
+        "ALTER TABLE behavior_events ADD COLUMN request_id TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN session_id TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN window_id TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN source TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN action TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN term_id TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN surface TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN lemma TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN lang TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN sentence_hash TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN context_text TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN app_context TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN play_duration_ms INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE behavior_events ADD COLUMN play_completed INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE behavior_events ADD COLUMN play_threshold_met INTEGER NOT NULL DEFAULT 0;",
+        "ALTER TABLE behavior_events ADD COLUMN translation_text TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN engine TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN result TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE behavior_events ADD COLUMN user_feedback TEXT NOT NULL DEFAULT '';",
+        // 可推导回填：request_id 用事件 id（旧事件本就以 id 去重）
+        "UPDATE behavior_events SET request_id = id WHERE request_id = '';",
+        """
+        UPDATE behavior_events SET source = CASE entry
+            WHEN 'selection' THEN 'selection'
+            WHEN 'double_click' THEN 'double_click'
+            WHEN 'clipboard' THEN 'copy'
+            WHEN 'copy' THEN 'copy'
+            WHEN 'screenshot_ocr' THEN 'screenshot'
+            WHEN 'screenshot' THEN 'screenshot'
+            WHEN 'main_window' THEN 'main_window'
+            WHEN 'main_window_reverse' THEN 'main_window'
+            WHEN 'popup' THEN 'selection'
+            ELSE entry END
+        WHERE source = '';
+        """,
+        """
+        UPDATE behavior_events SET action = CASE
+            WHEN type LIKE 'query_%' THEN 'translate'
+            WHEN type = 'play_original' THEN 'play_original'
+            WHEN type = 'play_translation' THEN 'play_translation'
+            WHEN type = 'favorite' THEN 'save'
+            WHEN type = 'unfavorite' THEN 'dismiss'
+            WHEN type = 'copy' THEN 'copy_result'
+            WHEN type = 'correction' THEN 'correct'
+            ELSE type END
+        WHERE action = '';
+        """,
+        "UPDATE behavior_events SET surface = text WHERE surface = '';",
+        "UPDATE behavior_events SET lemma = lower(trim(text)) WHERE lemma = '';",
+        "UPDATE behavior_events SET lang = source_lang WHERE lang = '';",
+        "UPDATE behavior_events SET app_context = source_app WHERE app_context = '';",
+        "UPDATE behavior_events SET term_id = lower(trim(text)) || '|' || source_lang WHERE term_id = '';",
+        // 查询/朗读事件本就在成功后记录，result 可推导；其余保持空不伪造
+        "UPDATE behavior_events SET result = 'success' WHERE result = '' AND (type LIKE 'query_%' OR type LIKE 'play_%');",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_events_request ON behavior_events(request_id) WHERE request_id != '';",
+        "CREATE INDEX IF NOT EXISTS idx_events_term_time ON behavior_events(term_id, occurred_at);",
+        "CREATE INDEX IF NOT EXISTS idx_events_action_time ON behavior_events(action, occurred_at);",
+        "CREATE INDEX IF NOT EXISTS idx_events_sentence ON behavior_events(sentence_hash);",
+        "CREATE INDEX IF NOT EXISTS idx_events_app_time ON behavior_events(app_context, occurred_at);",
+        "CREATE INDEX IF NOT EXISTS idx_events_source_time ON behavior_events(source, occurred_at);",
+        // ---- L1 实体状态（由 L0 聚合，可全量重算）----
+        """
+        CREATE TABLE IF NOT EXISTS term_state (
+            term_id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL DEFAULT 'word',
+            lemma TEXT NOT NULL DEFAULT '',
+            lang TEXT NOT NULL DEFAULT '',
+            form_id TEXT,
+            exposure_count INTEGER NOT NULL DEFAULT 0,
+            translate_count INTEGER NOT NULL DEFAULT 0,
+            requery_count INTEGER NOT NULL DEFAULT 0,
+            play_original_click INTEGER NOT NULL DEFAULT 0,
+            play_original_completed INTEGER NOT NULL DEFAULT 0,
+            play_translation_click INTEGER NOT NULL DEFAULT 0,
+            play_translation_completed INTEGER NOT NULL DEFAULT 0,
+            auto_play_count INTEGER NOT NULL DEFAULT 0,
+            save_count INTEGER NOT NULL DEFAULT 0,
+            dismiss_count INTEGER NOT NULL DEFAULT 0,
+            correct_count INTEGER NOT NULL DEFAULT 0,
+            distinct_days INTEGER NOT NULL DEFAULT 0,
+            distinct_contexts INTEGER NOT NULL DEFAULT 0,
+            distinct_apps INTEGER NOT NULL DEFAULT 0,
+            first_seen_at REAL,
+            last_seen_at REAL,
+            avg_requery_interval_h REAL NOT NULL DEFAULT 0,
+            salience REAL NOT NULL DEFAULT 0,
+            difficulty REAL NOT NULL DEFAULT 0,
+            retention REAL NOT NULL DEFAULT 0,
+            confidence REAL NOT NULL DEFAULT 0,
+            tags TEXT NOT NULL DEFAULT '[]',
+            updated_at REAL NOT NULL DEFAULT 0
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_term_state_lemma ON term_state(lemma, lang);",
+        "CREATE INDEX IF NOT EXISTS idx_term_state_last ON term_state(last_seen_at);",
+        """
+        CREATE TABLE IF NOT EXISTS term_contexts (
+            term_id TEXT NOT NULL,
+            context_hash TEXT NOT NULL,
+            app_context TEXT NOT NULL DEFAULT '',
+            domain TEXT NOT NULL DEFAULT '',
+            sense_id TEXT,
+            count INTEGER NOT NULL DEFAULT 0,
+            first_seen_at REAL NOT NULL DEFAULT 0,
+            last_seen_at REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (term_id, context_hash)
+        );
+        """,
+        // ---- L2 记忆点（V1 只建表承接候选，提炼在阶段二）----
+        """
+        CREATE TABLE IF NOT EXISTS memory_points (
+            memory_id TEXT PRIMARY KEY,
+            term_id TEXT NOT NULL DEFAULT '',
+            type TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL DEFAULT '',
+            evidence_event_ids TEXT NOT NULL DEFAULT '[]',
+            confidence REAL NOT NULL DEFAULT 0,
+            epistemic_status TEXT NOT NULL DEFAULT 'system_inference',
+            trust_level TEXT NOT NULL DEFAULT '',
+            scope TEXT NOT NULL DEFAULT 'global',
+            domain_id TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active',
+            created_at REAL NOT NULL DEFAULT 0,
+            last_reviewed_at REAL,
+            next_review_at REAL
+        );
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_memory_points_term ON memory_points(term_id, status);",
+        // memory_candidates 转入 memory_points 后删表，不双轨（B8 裁决）
+        """
+        INSERT OR IGNORE INTO memory_points
+            (memory_id, term_id, type, summary, evidence_event_ids, confidence,
+             epistemic_status, status, created_at)
+        SELECT id, '', 'candidate:' || kind, content, source_event_ids, confidence,
+               'system_inference',
+               CASE WHEN status = 'accepted' THEN 'accepted' ELSE 'pending' END,
+               created_at
+        FROM memory_candidates;
+        """,
+        "DROP TABLE IF EXISTS memory_candidates;",
+        """
+        CREATE TABLE IF NOT EXISTS user_profile_snapshots (
+            id TEXT PRIMARY KEY,
+            window TEXT NOT NULL DEFAULT '',
+            lang_level TEXT NOT NULL DEFAULT '',
+            domains TEXT NOT NULL DEFAULT '[]',
+            style TEXT NOT NULL DEFAULT '',
+            speech_rate REAL NOT NULL DEFAULT 0,
+            top_sources TEXT NOT NULL DEFAULT '[]',
+            hard_types TEXT NOT NULL DEFAULT '[]',
+            recent_topics TEXT NOT NULL DEFAULT '[]',
+            confidence REAL NOT NULL DEFAULT 0,
+            computed_at REAL NOT NULL DEFAULT 0,
+            expires_at REAL NOT NULL DEFAULT 0
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS review_schedule (
+            term_id TEXT PRIMARY KEY,
+            algorithm TEXT NOT NULL DEFAULT 'simple',
+            next_review_at REAL NOT NULL DEFAULT 0,
+            stability REAL NOT NULL DEFAULT 0,
+            difficulty REAL NOT NULL DEFAULT 0,
+            review_count INTEGER NOT NULL DEFAULT 0,
+            fail_count INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL DEFAULT 0
+        );
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS excluded_apps (
+            app_context TEXT PRIMARY KEY,
+            created_at REAL NOT NULL DEFAULT 0
+        );
+        """,
+        // MCP 额度表随 schema 预建（阶段三启用，V1 不开放任何 MCP 服务）
+        """
+        CREATE TABLE IF NOT EXISTS client_quota (
+            client_id TEXT NOT NULL,
+            scope TEXT NOT NULL DEFAULT '',
+            daily_limit INTEGER NOT NULL DEFAULT 0,
+            used_today INTEGER NOT NULL DEFAULT 0,
+            reset_at REAL NOT NULL DEFAULT 0,
+            cost_cap_cny REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (client_id, scope)
+        );
+        """,
     ]
 
     private static let v1: [String] = [

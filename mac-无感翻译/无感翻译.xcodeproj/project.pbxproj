@@ -34,6 +34,8 @@
 		4205F2888D1E36F20CC11C75 /* DataLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E489BD63F496FC4B49712D3E /* DataLayer.swift */; };
 		0443B4224EC65287C985174C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C8013A0A078918BE40A29B1 /* KeychainStore.swift */; };
 		916DD2332BC04BD0A9D7EDB0 /* StatisticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */; };
+		C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */; };
+		C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */; };
 		6693EE4F3BB4C257167353E1 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
@@ -78,6 +80,8 @@
 		E489BD63F496FC4B49712D3E /* DataLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataLayer.swift; sourceTree = "<group>"; };
 		4C8013A0A078918BE40A29B1 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsService.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryService.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPanelWindow.swift; sourceTree = "<group>"; };
 		1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -132,6 +136,7 @@
 			8408F33215A909505E3ADF1D /* ScreenshotOCR.swift */,
 			7B1CCDA319211E0FDB026236 /* MainWindow.swift */,
 			02A042C98230425DB9D783E8 /* StatisticsWindow.swift */,
+			C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */,
 			52AFE70F1A7412F456D6E320 /* Updater.swift */,
 			B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */,
 			F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */,
@@ -179,6 +184,7 @@
 				E489BD63F496FC4B49712D3E /* DataLayer.swift */,
 				4C8013A0A078918BE40A29B1 /* KeychainStore.swift */,
 				B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */,
+				C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -311,6 +317,8 @@
 				4205F2888D1E36F20CC11C75 /* DataLayer.swift in Sources */,
 				0443B4224EC65287C985174C /* KeychainStore.swift in Sources */,
 				916DD2332BC04BD0A9D7EDB0 /* StatisticsService.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

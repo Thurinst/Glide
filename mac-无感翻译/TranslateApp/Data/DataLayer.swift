@@ -15,6 +15,8 @@ final class DataLayer {
     private(set) var cache: CacheRepository?
     private(set) var events: EventCollector?
     private(set) var statistics: StatisticsService?
+    private(set) var memoryService: MemoryService?
+    private(set) var memoryQuery: MemoryQueryService?
     private(set) var lastError: String?
     private(set) var isReady = false
 
@@ -73,7 +75,17 @@ final class DataLayer {
         self.history = history
         cache = CacheRepository(db, meta: meta)
         events = EventCollector(db)
-        statistics = StatisticsService(db)
+        let stats = StatisticsService(db)
+        let memService = MemoryService(db, meta: meta)
+        stats.settings = memService.settings
+        stats.onTermEvent = { [weak memService] termID in
+            try memService?.recomputeTerm(termID)
+        }
+        statistics = stats
+        memoryService = memService
+        memoryQuery = MemoryQueryService(db, settings: memService.settings)
+        // 迁移后由 L0 重建 L1（旧事件 term_id 已回填）；失败不阻塞翻译
+        try? memService.recomputeAllTerms()
         isReady = true
     }
 
@@ -85,17 +97,34 @@ final class DataLayer {
 
     /// 翻译成功后统一记录（Phase 3）。未就绪静默跳过，绝不阻塞主流程。
     func recordTranslationSuccess(text: String, sourceLang: String,
-                                  targetLang: String, entry: String) {
+                                  targetLang: String, entry: String,
+                                  translationText: String = "",
+                                  engine: String = "",
+                                  sourceApp: String = "") {
         guard isReady else { return }
         statistics?.recordTranslationSuccess(
-            text: text, sourceLang: sourceLang, targetLang: targetLang, entry: entry)
+            text: text, sourceLang: sourceLang, targetLang: targetLang,
+            entry: entry, translationText: translationText, engine: engine,
+            sourceApp: sourceApp)
     }
 
     /// 朗读喇叭点击记录（2026-12-21 口径：点一次记一次，原文/译文独立）。
     func recordPlaybackClick(text: String, kind: PlaybackKind,
-                             trigger: String, entry: String) {
+                             trigger: String, entry: String,
+                             sourceApp: String = "", lang: String = "") {
         guard isReady else { return }
         statistics?.recordPlaybackSuccess(
-            text: text, kind: kind, trigger: trigger, entry: entry)
+            text: text, kind: kind, trigger: trigger, entry: entry,
+            sourceApp: sourceApp, lang: lang)
+    }
+
+    /// 播放完成信号（学习信号，不替代点击计数）。
+    func recordPlaybackCompleted(text: String, kind: PlaybackKind,
+                                 entry: String, durationMs: Int64,
+                                 lang: String = "") {
+        guard isReady else { return }
+        statistics?.recordPlaybackCompleted(
+            text: text, kind: kind, entry: entry,
+            durationMs: durationMs, lang: lang)
     }
 }

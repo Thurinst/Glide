@@ -418,8 +418,10 @@ do {
     // 点击计数口径（2026-12-21）：记录函数本身即一次点击，原文/译文分开累计
     _ = try stats.recordPlaybackSuccessSync(text: "hello", kind: .original, trigger: "manual", entry: "popup")
     sum = stats.summary(range: .all)
-    check(sum.playOriginalCount == 2 && sum.playTranslationCount == 2,
-          "stats playback original/translation separate")
+    // 自动播放单独记，不冒充点击：译文点击只算 manual 的 1 次
+    check(sum.playOriginalCount == 2 && sum.playTranslationCount == 1
+          && sum.autoPlayCount == 1,
+          "stats playback click manual only, auto separate")
     let trig = try sdb.query(
         "SELECT COUNT(*) AS c FROM behavior_events WHERE type='play_translation' AND trigger='auto';")
         .first?["c"]?.intValue ?? 0
@@ -429,7 +431,7 @@ do {
           && sum.playedOriginalWords.first?.count == 2,
           "stats played original words linked")
     check(sum.playedTranslationWords.first?.text == "你好"
-          && sum.playedTranslationWords.first?.count == 2,
+          && sum.playedTranslationWords.first?.count == 1,
           "stats played translation words linked")
     check(stats.summary(range: .today).playedOriginalWords.first?.count == 2,
           "stats played words follow range")
@@ -462,7 +464,7 @@ do {
     check(stats.summary(range: .all).translationCount == 6, "stats async recorded")
 } catch { check(false, "phase3 stats threw: \(error)") }
 
-// Schema v1 -> v2 迁移保留旧数据
+// Schema v1 -> v3 迁移保留旧数据
 do {
     let dir = tmp + "-v1v2"
     let vdb = Database(path: dir + "/memory.db")
@@ -472,23 +474,235 @@ do {
     _ = try vdb.execute(
         "INSERT INTO behavior_events(id, type, text, occurred_at, recorded_at) VALUES('old1','query_word','legacy',1000,1000);")
     _ = try vdb.migrate(to: Schema.currentVersion, migrations: Schema.migrations)
-    check((try vdb.schemaVersion()) == 2, "migration v1 to v2 version")
+    check((try vdb.schemaVersion()) == Schema.currentVersion, "migration v1 to current version")
     check(try vdb.query("SELECT value FROM meta WHERE key='probe';")
-        .first?["value"]?.stringValue == "keep", "migration v2 keeps old data")
+        .first?["value"]?.stringValue == "keep", "migration keeps old data")
     let oldRow = try vdb.query(
         "SELECT text, entry, category FROM behavior_events WHERE id='old1';").first
     check(oldRow?["text"]?.stringValue == "legacy"
           && oldRow?["entry"]?.stringValue == ""
           && oldRow?["category"]?.stringValue == "",
-          "migration v2 old event preserved, new cols default")
+          "migration old event preserved, new cols default")
     // 迁移后统计服务可写新事件
     let svc = StatisticsService(vdb)
     _ = try svc.recordTranslationSuccessSync(text: "newword", sourceLang: "en",
                                              targetLang: "zh", entry: "main_window")
     check(svc.summary(range: .all).translationCount == 2,
-          "migration v2 stats writable after upgrade")
+          "migration stats writable after upgrade")
 } catch { check(false, "v1v2 migration threw: \(error)") }
 
+
+
+// MARK: 记忆系统 V1（L0/L1/五查询接口/检索/隐私/删除）
+do {
+    let mdir = tmp + "-memory-v1"
+    let mlayer = DataLayer()
+    try mlayer.bootstrap(directory: mdir, legacyHistory: mdir + "/none.json")
+    guard let mdb = mlayer.database, let mstats = mlayer.statistics,
+          let mem = mlayer.memoryService, let query = mlayer.memoryQuery else {
+        check(false, "v1 services ready"); throw NSError(domain: "t", code: 2)
+    }
+    check((try mdb.schemaVersion()) == 3, "v1 schema v3")
+
+    // 五入口统一事件链：source 规范化
+    let entries = ["selection", "double_click", "copy", "screenshot", "main_window"]
+    for (i, entry) in entries.enumerated() {
+        _ = try mstats.recordTranslationSuccessSync(
+            text: "regression", sourceLang: "en", targetLang: "zh",
+            entry: entry, translationText: "回归", engine: "test",
+            sourceApp: "com.example.app\(i)")
+    }
+    let sources = try mdb.query(
+        "SELECT DISTINCT source FROM behavior_events WHERE action = 'translate';")
+        .compactMap { $0["source"]?.stringValue }.sorted()
+    check(sources == entries.sorted(), "v1 five entries source normalized")
+    // 同词主动重复 5 次即 5 次，不被去重吞
+    check(query.termDetail(termID: "regression|en")?.state.translateCount == 5,
+          "v1 repeat translate counted 5")
+    check(query.termDetail(termID: "regression|en")?.state.requeryCount == 4,
+          "v1 requery count")
+    check(query.termDetail(termID: "regression|en")?.state.distinctApps == 5,
+          "v1 distinct apps")
+    // request_id 幂等：同一逻辑请求重试不重复计数
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "volume", sourceLang: "en", targetLang: "zh",
+        entry: "selection", requestID: "req-fixed-1")
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "volume", sourceLang: "en", targetLang: "zh",
+        entry: "selection", requestID: "req-fixed-1")
+    check(query.termDetail(termID: "volume|en")?.state.translateCount == 1,
+          "v1 request id idempotent")
+
+    // 朗读：原文/译文点击分开，自动单独，完成是学习信号不替代点击
+    _ = try mstats.recordPlaybackSuccessSync(
+        text: "regression", kind: .original, trigger: "manual",
+        entry: "popup", lang: "en")
+    _ = try mstats.recordPlaybackSuccessSync(
+        text: "regression", kind: .original, trigger: "manual",
+        entry: "popup", lang: "en")
+    _ = try mstats.recordPlaybackSuccessSync(
+        text: "回归", kind: .translation, trigger: "manual",
+        entry: "popup", lang: "zh")
+    _ = try mstats.recordPlaybackSuccessSync(
+        text: "回归", kind: .translation, trigger: "auto",
+        entry: "selection", lang: "zh")
+    _ = try mstats.recordPlaybackCompletedSync(
+        text: "regression", kind: .original, entry: "popup",
+        durationMs: 3000, lang: "en")
+    let reg = query.termDetail(termID: "regression|en")?.state
+    check(reg?.playOriginalClick == 2 && reg?.playOriginalCompleted == 1,
+          "v1 play original click vs completed separate")
+    let regZh = query.termDetail(termID: "回归|zh")?.state
+    check(regZh?.playTranslationClick == 1 && regZh?.autoPlayCount == 1,
+          "v1 play translation click vs auto separate")
+
+    // 跨天再查 + 到期（简单间隔）：3 天前查 2 次的词到期
+    let threeDaysAgo = Date().addingTimeInterval(-3 * 86400)
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "stability", sourceLang: "en", targetLang: "zh",
+        entry: "selection", occurredAt: threeDaysAgo.addingTimeInterval(-86400))
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "stability", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", occurredAt: threeDaysAgo)
+    check(query.dueReviews().contains { $0.state.lemma == "stability" },
+          "v1 due reviews simple interval")
+    check(query.termDetail(termID: "stability|en")?.state.distinctDays == 2,
+          "v1 distinct days cross-day")
+
+    // 五查询接口 + 检索过滤
+    let profile = query.profile(windowDays: 30)
+    check(profile.translateCount >= 8 && profile.termCount >= 4
+          && !profile.evidenceSummary.isEmpty,
+          "v1 profile interface")
+    check(query.highFrequencyTerms(windowDays: 7, minContexts: 1)
+        .first?.lemma == "regression", "v1 high frequency interface")
+    _ = query.hardTerms(windowDays: 30) // 接口可调用（弱信号可为空）
+    check(query.termDetail(termID: "regression|en") != nil,
+          "v1 term detail interface")
+    var search = MemorySearchQuery()
+    search.text = "reg"
+    search.sourceLang = "en"; search.targetLang = "zh"
+    search.windowDays = 7; search.minTranslateCount = 3
+    check(query.search(search).map { $0.lemma } == ["regression"],
+          "v1 search text/direction/window/frequency")
+    search.minTranslateCount = 99
+    check(query.search(search).isEmpty, "v1 search frequency filter excludes")
+    var statusSearch = MemorySearchQuery()
+    statusSearch.status = "due"
+    check(query.search(statusSearch).contains { $0.lemma == "stability" },
+          "v1 search status due")
+
+    // 时间窗统计 7/30/90/全部
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "ancientword", sourceLang: "en", targetLang: "zh",
+        entry: "selection",
+        occurredAt: Date().addingTimeInterval(-100 * 86400))
+    check(mstats.summary(range: .last90Days).translationCount
+          < mstats.summary(range: .all).translationCount,
+          "v1 stats 90d window excludes old")
+    check(mstats.summary(range: .last7Days).translationCount
+          <= mstats.summary(range: .last30Days).translationCount,
+          "v1 stats 7d within 30d")
+
+    // 关闭采集停止写入；关闭检索查询为空
+    try mem.settings.setCollectEnabled(false)
+    let beforeOff = mstats.summary(range: .all).translationCount
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "shouldnotrecord", sourceLang: "en", targetLang: "zh",
+        entry: "selection")
+    check(mstats.summary(range: .all).translationCount == beforeOff,
+          "v1 collect off stops recording")
+    try mem.settings.setCollectEnabled(true)
+    try mem.settings.setRetrievalEnabled(false)
+    check(query.search(MemorySearchQuery()).isEmpty
+          && query.profile(windowDays: 7).evidenceSummary.contains("关闭"),
+          "v1 retrieval off empties queries")
+    try mem.settings.setRetrievalEnabled(true)
+
+    // 敏感 App 排除：已采集事件删除 + 此后不采集
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "secretword", sourceLang: "en", targetLang: "zh",
+        entry: "selection", sourceApp: "com.example.secret")
+    check(query.termDetail(termID: "secretword|en") != nil,
+          "v1 secret term before exclusion")
+    try mem.addExcludedApp("com.example.secret")
+    check(query.termDetail(termID: "secretword|en") == nil,
+          "v1 excluded app events deleted")
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "secretword", sourceLang: "en", targetLang: "zh",
+        entry: "selection", sourceApp: "com.example.secret")
+    check(query.termDetail(termID: "secretword|en") == nil,
+          "v1 excluded app not collected")
+
+    // 导出 -> 删除词条级联 -> 重放导入恢复（回滚新增数据保护）
+    let exported = try mem.exportJSON()
+    check(!String(data: exported, encoding: .utf8)!.contains("context_text"),
+          "v1 export no raw context")
+    try mem.deleteTerm("volume|en")
+    let volumeEvents = try mdb.query(
+        "SELECT COUNT(*) AS c FROM behavior_events WHERE term_id = 'volume|en';")
+        .first?["c"]?.intValue ?? -1
+    check(volumeEvents == 0
+          && query.termDetail(termID: "volume|en") == nil,
+          "v1 delete term cascades")
+    let replayed = try mem.importEventsJSON(exported)
+    check(replayed >= 1
+          && query.termDetail(termID: "volume|en")?.state.translateCount == 1,
+          "v1 export replay restores deleted term")
+    check(try mem.importEventsJSON(exported) == 0,
+          "v1 replay idempotent")
+
+    // 删除历史保留 L1；清空全部记忆全清
+    try mem.deleteHistory()
+    check(mstats.summary(range: .all).translationCount == 0
+          && query.termDetail(termID: "regression|en") != nil,
+          "v1 delete history keeps L1 aggregate")
+    try mem.deleteAllMemory()
+    check(query.search(MemorySearchQuery()).isEmpty
+          && query.profile(windowDays: nil).termCount == 0,
+          "v1 delete all memory clears")
+} catch { check(false, "v1 memory threw: \(error)") }
+
+// Schema v2 -> v3 迁移：旧事件回填 + 候选转 memory_points + 备份存在
+do {
+    let dir = tmp + "-v2v3"
+    let vdb = Database(path: dir + "/memory.db")
+    try vdb.open()
+    _ = try vdb.migrate(to: 2, migrations: Schema.migrations)
+    _ = try vdb.execute(
+        """
+        INSERT INTO behavior_events
+        (id, type, text, occurred_at, recorded_at, entry, source_lang, target_lang, trigger)
+        VALUES('e1','query_word','Legacy',1000,1000,'clipboard','en','zh','');
+        """)
+    _ = try vdb.execute(
+        """
+        INSERT INTO memory_candidates
+        (id, kind, content, confidence, source_event_ids, status, created_at, updated_at)
+        VALUES('c1','domain','常查汽车电子',0.8,'[]','pending',1,1);
+        """)
+    let backup = try vdb.migrate(to: 3, migrations: Schema.migrations)
+    check(backup != nil
+          && FileManager.default.fileExists(atPath: backup ?? ""),
+          "v1 migration backup created")
+    let row = try vdb.query(
+        "SELECT source, action, lemma, term_id, result FROM behavior_events WHERE id = 'e1';").first
+    check(row?["source"]?.stringValue == "copy"
+          && row?["action"]?.stringValue == "translate"
+          && row?["lemma"]?.stringValue == "legacy"
+          && row?["term_id"]?.stringValue == "legacy|en"
+          && row?["result"]?.stringValue == "success",
+          "v1 migration backfills derivable fields")
+    check(try vdb.query(
+        "SELECT COUNT(*) AS c FROM memory_points WHERE memory_id = 'c1';")
+        .first?["c"]?.intValue == 1,
+        "v1 candidates migrated to memory_points")
+    let tables = try vdb.query(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'memory_candidates';")
+    check(tables.isEmpty, "v1 memory_candidates dropped")
+    try vdb.integrityCheck()
+    check(true, "v1 migration integrity ok")
+} catch { check(false, "v2v3 migration threw: \(error)") }
 
 // MARK: P0-2026-001 交互安全（纯逻辑，模拟高频触发，不触碰真实系统交互）
 

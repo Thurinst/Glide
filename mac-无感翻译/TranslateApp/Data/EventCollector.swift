@@ -18,6 +18,9 @@ enum BehaviorEventType: String, CaseIterable {
     case copy = "copy"
     case correction = "correction"
     case detailOpen = "detail_open"
+    case playOriginalCompleted = "play_original_completed"
+    case playTranslationCompleted = "play_translation_completed"
+    case dismiss = "dismiss"
 
     var isQuery: Bool {
         switch self {
@@ -42,12 +45,37 @@ struct BehaviorEvent {
     let targetLang: String
     let category: String
     let trigger: String
+    // V1 L0 补全字段（v3 列）
+    let requestID: String
+    let sessionID: String
+    let windowID: String
+    let source: String
+    let action: String
+    let termID: String
+    let surface: String
+    let lemma: String
+    let lang: String
+    let sentenceHash: String
+    let appContext: String
+    let playDurationMs: Int64
+    let playCompleted: Bool
+    let playThresholdMet: Bool
+    let translationText: String
+    let engine: String
+    let result: String
 
     init(id: String = UUID().uuidString, type: BehaviorEventType, text: String = "",
          formID: String? = nil, senseID: String? = nil, domain: String = "",
          sourceApp: String = "", occurredAt: Date = Date(),
          entry: String = "", sourceLang: String = "", targetLang: String = "",
-         category: String = "", trigger: String = "") {
+         category: String = "", trigger: String = "",
+         requestID: String = "", sessionID: String = "", windowID: String = "",
+         source: String = "", action: String = "", termID: String = "",
+         surface: String = "", lemma: String = "", lang: String = "",
+         sentenceHash: String = "", appContext: String = "",
+         playDurationMs: Int64 = 0, playCompleted: Bool = false,
+         playThresholdMet: Bool = false, translationText: String = "",
+         engine: String = "", result: String = "") {
         self.id = id
         self.type = type
         self.text = text
@@ -61,6 +89,50 @@ struct BehaviorEvent {
         self.targetLang = targetLang
         self.category = category
         self.trigger = trigger
+        self.requestID = requestID.isEmpty ? id : requestID
+        self.sessionID = sessionID
+        self.windowID = windowID
+        self.source = source.isEmpty ? Self.source(forEntry: entry) : source
+        self.action = action.isEmpty ? Self.action(forType: type) : action
+        self.termID = termID
+        self.surface = surface.isEmpty ? text : surface
+        self.lemma = lemma
+        self.lang = lang.isEmpty ? sourceLang : lang
+        self.sentenceHash = sentenceHash
+        self.appContext = appContext.isEmpty ? sourceApp : appContext
+        self.playDurationMs = playDurationMs
+        self.playCompleted = playCompleted
+        self.playThresholdMet = playThresholdMet
+        self.translationText = translationText
+        self.engine = engine
+        self.result = result
+    }
+
+    /// 入口 entry -> V1 规范 source（五入口：selection/double_click/copy/screenshot/main_window）
+    static func source(forEntry entry: String) -> String {
+        switch entry {
+        case "selection", "popup": return "selection"
+        case "double_click": return "double_click"
+        case "clipboard", "copy": return "copy"
+        case "screenshot_ocr", "screenshot": return "screenshot"
+        case "main_window", "main_window_reverse", "main_window_history": return "main_window"
+        default: return entry
+        }
+    }
+
+    static func action(forType type: BehaviorEventType) -> String {
+        switch type {
+        case .queryWord, .queryPhrase, .querySentence, .queryParagraph: return "translate"
+        case .playOriginal: return "play_original"
+        case .playTranslation: return "play_translation"
+        case .playOriginalCompleted: return "play_completed_original"
+        case .playTranslationCompleted: return "play_completed_translation"
+        case .favorite: return "save"
+        case .unfavorite, .dismiss: return "dismiss"
+        case .copy: return "copy_result"
+        case .correction: return "correct"
+        case .expandDetail, .viewExample, .detailOpen: return "expand"
+        }
     }
 
     /// 无效事件过滤：空 ID、未来时间（容忍 5 分钟时钟偏差）、查询类事件无文本。
@@ -108,8 +180,13 @@ final class EventCollector {
                     INSERT OR IGNORE INTO behavior_events
                     (id, type, text, form_id, sense_id, domain, source_app,
                      occurred_at, recorded_at, entry, source_lang, target_lang,
-                     category, trigger)
-                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                     category, trigger, request_id, session_id, window_id,
+                     source, action, term_id, surface, lemma, lang,
+                     sentence_hash, app_context, play_duration_ms,
+                     play_completed, play_threshold_met, translation_text,
+                     engine, result)
+                    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
                     """,
                     [.text(e.id), .text(e.type.rawValue), .text(e.text),
                      e.formID.map(DBValue.text) ?? .null,
@@ -117,7 +194,15 @@ final class EventCollector {
                      .text(e.domain), .text(e.sourceApp),
                      .double(e.occurredAt.timeIntervalSince1970),
                      .double(recordedAt), .text(e.entry), .text(e.sourceLang),
-                     .text(e.targetLang), .text(e.category), .text(e.trigger)])
+                     .text(e.targetLang), .text(e.category), .text(e.trigger),
+                     .text(e.requestID), .text(e.sessionID), .text(e.windowID),
+                     .text(e.source), .text(e.action), .text(e.termID),
+                     .text(e.surface), .text(e.lemma), .text(e.lang),
+                     .text(e.sentenceHash), .text(e.appContext),
+                     .int(e.playDurationMs),
+                     .int(e.playCompleted ? 1 : 0),
+                     .int(e.playThresholdMet ? 1 : 0),
+                     .text(e.translationText), .text(e.engine), .text(e.result)])
             }
         }
         return inserted
@@ -171,8 +256,8 @@ final class EventCollector {
                  first_query_at, last_query_at, updated_at)
                 SELECT form_id,
                     SUM(CASE WHEN type IN ('query_word','query_phrase','query_sentence','query_paragraph') THEN 1 ELSE 0 END),
-                    SUM(CASE WHEN type = 'play_original' THEN 1 ELSE 0 END),
-                    SUM(CASE WHEN type = 'play_translation' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'play_original' AND trigger = 'manual' THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN type = 'play_translation' AND trigger = 'manual' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'expand_detail' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'view_example' THEN 1 ELSE 0 END),
                     SUM(CASE WHEN type = 'copy' THEN 1 ELSE 0 END),

@@ -4,7 +4,7 @@ import AppKit
 /// 翻译、原文朗读、译文朗读三数分列；分类与语言方向分布；空状态与统计起始说明。
 final class StatisticsWindowController: NSWindowController {
     private let rangeControl = NSSegmentedControl(
-        labels: StatisticsRange.allCases.map(\.displayName),
+        labels: [StatisticsRange.today, .week, .month, .last7Days, .last30Days, .last90Days, .all].map(\.displayName),
         trackingMode: .selectOne, target: nil, action: nil)
     private let bodyLabel = NSTextField(labelWithString: "")
     private let footnoteLabel = NSTextField(labelWithString: "")
@@ -84,7 +84,8 @@ final class StatisticsWindowController: NSWindowController {
     }
 
     private func reload(quiet: Bool = false) {
-        let range = StatisticsRange.allCases[max(0, rangeControl.selectedSegment)]
+        let ranges: [StatisticsRange] = [.today, .week, .month, .last7Days, .last30Days, .last90Days, .all]
+        let range = ranges[min(max(0, rangeControl.selectedSegment), ranges.count - 1)]
         if !quiet { bodyLabel.stringValue = "加载中…" }
         reloadGeneration += 1
         let generation = reloadGeneration
@@ -107,6 +108,7 @@ final class StatisticsWindowController: NSWindowController {
             lines.append("翻译次数：\(summary.translationCount)")
             lines.append("原文朗读：\(summary.playOriginalCount)")
             lines.append("译文朗读：\(summary.playTranslationCount)")
+            lines.append("自动播放（不计点击）：\(summary.autoPlayCount)")
             lines.append("")
             lines.append("分类")
             for cat in TextCategory.allCases {

@@ -18,6 +18,8 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         let trigger: String
         let entry: String
         var counted = false
+        let startedAt = Date()
+        let lang: String
     }
     private var pending: PendingPlayback?
 
@@ -38,19 +40,30 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
                kind: PlaybackKind = .translation,
                trigger: String = "manual", entry: String = "unknown") {
         guard !text.isEmpty else { return }
-        if synthesizer.isSpeaking, currentText == text { return }
+        if synthesizer.isSpeaking, currentText == text {
+            // 同文本朗读中再点喇叭：点击事实照记，不重启播放
+            if trigger == "manual" {
+                DataLayer.shared.recordPlaybackClick(
+                    text: text, kind: kind, trigger: trigger, entry: entry,
+                    lang: language.hasPrefix("zh") ? "zh" : "en")
+            }
+            return
+        }
         stop()
         currentText = text
         let utter = AVSpeechUtterance(string: text)
         utter.voice = voice(for: language)
         utter.rate = 0.5
+        let lang = language.hasPrefix("zh") ? "zh" : "en"
         pending = PendingPlayback(utterance: utter, text: text,
-                                  kind: kind, trigger: trigger, entry: entry)
+                                  kind: kind, trigger: trigger, entry: entry,
+                                  lang: lang)
         synthesizer.speak(utter)
-        // 点击计数：手动点喇叭即记一次（同一次点击只走这里一次，防重复）
-        if trigger == "manual" {
+        // 点击计数：手动点喇叭即记一次；自动播放单独记 trigger=auto，不冒充点击
+        if trigger == "manual" || trigger == "auto" {
             DataLayer.shared.recordPlaybackClick(
-                text: text, kind: kind, trigger: trigger, entry: entry)
+                text: text, kind: kind, trigger: trigger, entry: entry,
+                lang: lang)
         }
     }
 
@@ -79,8 +92,16 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didFinish utterance: AVSpeechUtterance) {
-        // 计数已在点击时完成，这里只清状态，不再记录（防重复计）
-        if pending?.utterance === utterance { pending = nil }
+        // 点击计数已在点击时完成；完成只记学习信号，不重复计点击
+        if let p = pending, p.utterance === utterance {
+            if p.trigger == "manual" {
+                DataLayer.shared.recordPlaybackCompleted(
+                    text: p.text, kind: p.kind, entry: p.entry,
+                    durationMs: Int64(Date().timeIntervalSince(p.startedAt) * 1000),
+                    lang: p.lang)
+            }
+            pending = nil
+        }
         if currentText == utterance.speechString { currentText = nil }
     }
 

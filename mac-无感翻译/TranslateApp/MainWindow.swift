@@ -56,6 +56,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     /// 翻译进行中标志：updateActionButtonStates 靠它决定翻译按钮是否可用
     private var isTranslating = false
     private var statisticsWC: StatisticsWindowController?
+    private var memoryWC: MemoryPanelWindowController?
 
     /// 历史记录时间格式，如 12-08 23:25
     private static let historyTimeFormatter: DateFormatter = {
@@ -205,10 +206,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let swapButton = DesignSystem.iconButton(symbol: "arrow.left.arrow.right", tooltip: "互换源语言和目标语言", target: self, action: #selector(swapLanguages))
 
         let statisticsButton = DesignSystem.secondaryButton(title: "统计", symbol: "chart.bar", target: self, action: #selector(openStatistics))
+        let memoryButton = DesignSystem.secondaryButton(title: "记忆", symbol: "brain", target: self, action: #selector(openMemoryPanel))
         let langSpacer = NSView()
         langSpacer.translatesAutoresizingMaskIntoConstraints = false
         langSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let langRow = NSStackView(views: [sourcePopup, swapButton, targetPopup, langSpacer, statisticsButton])
+        let langRow = NSStackView(views: [sourcePopup, swapButton, targetPopup, langSpacer, memoryButton, statisticsButton])
         langRow.orientation = .horizontal
         langRow.alignment = .centerY
         langRow.spacing = DesignSystem.space8
@@ -388,6 +390,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
     @objc private func openStatistics() {
         if statisticsWC == nil { statisticsWC = StatisticsWindowController() }
+
+    @objc private func openMemoryPanel() {
+        if memoryWC == nil { memoryWC = MemoryPanelWindowController() }
+        memoryWC?.showWindow(nil)
+    }
         statisticsWC?.showWindow(nil)
         NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
     }
@@ -479,7 +486,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                     self.setOutputTextProgrammatically(translated)
                     self.setStatus(isPolish ? "润色完成（AI 大模型）" : "翻译完成（\(primary.engine.displayName)）")
                     HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceLang: resolvedSource, targetLang: target)
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: resolvedSource, targetLang: target, entry: "main_window")
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: resolvedSource, targetLang: target, entry: "main_window", translationText: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceApp: Bundle.main.bundleIdentifier ?? "")
                     self.reloadHistory()
                     let alternates = results.filter { $0.engine != primary.engine }.compactMap { item -> String? in
                         if case .success(let value) = item.result { return "\(item.engine.displayName)：\(value)" }
@@ -528,7 +535,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 case .success(let translated):
                     self.setInputTextProgrammatically(translated)
                     self.setStatus("反向翻译完成（\(primary.engine.displayName)）")
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: source, targetLang: target, entry: "main_window_reverse")
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: source, targetLang: target, entry: "main_window_reverse", translationText: translated, engine: primary.engine.displayName, sourceApp: Bundle.main.bundleIdentifier ?? "")
                 case .failure(let error):
                     self.setStatus("反向翻译失败：\(error.localizedDescription)", isError: true)
                 }

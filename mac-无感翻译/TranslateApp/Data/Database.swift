@@ -205,7 +205,12 @@ final class Database {
         guard current < target else { return nil }
         var backupPath: String?
         if current > 0 {
+            // 迁移前：完整性检查 + 磁盘空间预检（≥库大小 2 倍 + 50MB），
+            // 任一不过中止迁移并抛错，绝不在坏库/空间不足时硬迁。
+            try integrityCheck()
+            try checkDiskSpaceForMigration()
             backupPath = try backup()
+            if let backupPath { try verifyBackup(at: backupPath) }
         }
         for version in (current + 1)...target {
             guard let statements = migrations[version] else {
@@ -221,6 +226,35 @@ final class Database {
             }
         }
         return backupPath
+    }
+
+    /// 磁盘空间预检：可用空间须 ≥ 数据库文件大小 2 倍 + 50MB。
+    func checkDiskSpaceForMigration() throws {
+        let fm = FileManager.default
+        var dbSize: Int64 = 0
+        if let attrs = try? fm.attributesOfItem(atPath: path),
+           let size = attrs[.size] as? NSNumber {
+            dbSize = size.int64Value
+        }
+        let dir = (path as NSString).deletingLastPathComponent
+        var free = Int64.max
+        if let attrs = try? fm.attributesOfFileSystem(forPath: dir),
+           let size = attrs[.systemFreeSize] as? NSNumber {
+            free = size.int64Value
+        }
+        let needed = dbSize * 2 + 50 * 1024 * 1024
+        guard free >= needed else {
+            throw DBError.backupFailed(
+                "磁盘空间不足：迁移需约 \(needed / 1024 / 1024)MB，可用 \(free / 1024 / 1024)MB，已中止迁移")
+        }
+    }
+
+    /// 备份校验：备份文件可打开且完整性 ok，才允许继续迁移。
+    func verifyBackup(at backupPath: String) throws {
+        let check = Database(path: backupPath)
+        try check.open()
+        defer { check.close() }
+        try check.integrityCheck()
     }
 
     // MARK: 备份 / 恢复 / 完整性

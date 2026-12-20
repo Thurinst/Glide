@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var rightDownGlobalMonitor: Any?
     private var rightDownLocalMonitor: Any?
     private var clipboardTimer: Timer?
+    private var pendingSelectionSource = "selection"
+    private var memoryWC: MemoryPanelWindowController?
 
     // 剪贴板监听防重：上次处理过的剪贴板内容、以及我们自己复制出去的译文不重复触发
     private var lastClipboardChangeCount = 0
@@ -46,8 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.toolTip = "无感翻译：选中文字自动翻译"
         buildMenu()
 
-        monitor.onSelectedText = { [weak self] text, point in
-            self?.handleSelection(text, at: point)
+        monitor.onSelectedText = { [weak self] text, point, source in
+            self?.handleSelection(text, at: point, source: source)
         }
         // 模拟复制结束后同步剪贴板监听计数，避免复制翻译被自己触发
         monitor.onClipboardSettled = { [weak self] in
@@ -67,7 +69,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         popButton.onClick = { [weak self] text in
-            self?.translateText(text, at: NSEvent.mouseLocation)
+            guard let self else { return }
+            self.translateText(text, at: NSEvent.mouseLocation,
+                               entry: self.pendingSelectionSource)
         }
 
         // 全局快捷键：⌥D 划词、⌥A 输入、⌥S 截图、⌥⇧S 静默 OCR（设置里可改）
@@ -84,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // 截图 OCR 回调
         ScreenshotOCR.shared.onTextRecognized = { [weak self] text, rect in
-            self?.translateText(text, at: NSPoint(x: rect.midX, y: rect.midY), entry: "screenshot_ocr")
+            self?.translateText(text, at: NSPoint(x: rect.midX, y: rect.midY), entry: "screenshot")
         }
         ScreenshotOCR.shared.onSilentText = { text in
             NSPasteboard.general.clearContents()
@@ -182,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let selectionItem = NSMenuItem(title: "划词翻译  ⌥D", action: #selector(translateNow), keyEquivalent: "")
         let screenshotItem = NSMenuItem(title: "截图翻译  ⌥S", action: #selector(screenshotTranslate), keyEquivalent: "")
         let silentItem = NSMenuItem(title: "静默 OCR  ⌥⇧S", action: #selector(silentOCRTranslate), keyEquivalent: "")
+        let memoryItem = NSMenuItem(title: "记忆面板", action: #selector(openMemoryPanel), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         let permItem = NSMenuItem(title: "检查辅助功能权限…", action: #selector(checkPermission), keyEquivalent: "")
         let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
@@ -193,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(screenshotItem)
         menu.addItem(silentItem)
         menu.addItem(.separator())
+        menu.addItem(memoryItem)
         menu.addItem(settingsItem)
         menu.addItem(permItem)
         menu.addItem(updateItem)
@@ -252,6 +258,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate() // 协作式激活，不强抢其他 App 焦点（P0-2026-001）
     }
 
+    @objc private func openMemoryPanel() {
+        if memoryWC == nil { memoryWC = MemoryPanelWindowController() }
+        memoryWC?.showWindow(nil)
+        NSApp.activate()
+    }
+
     @objc private func openSettings() {
         if settingsWC == nil { settingsWC = SettingsWindowController() }
         settingsWC?.showWindow(nil)
@@ -269,15 +281,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: 翻译编排
 
-    private func handleSelection(_ text: String, at point: NSPoint) {
+    private func handleSelection(_ text: String, at point: NSPoint,
+                                 source: String = "selection") {
+        pendingSelectionSource = source
         if TranslateSettings.shared.showPopButton {
             popButton.show(text: text, near: point)
         } else {
-            translateText(text, at: point)
+            translateText(text, at: point, entry: source)
         }
     }
 
     private func translateText(_ text: String, at point: NSPoint, entry: String = "selection") {
+        let sourceApp = NSWorkspace.shared.frontmostApplication?
+            .bundleIdentifier ?? ""
         popButton.hide()
         monitor.noteHandled(text)
         translateTask?.cancel()
@@ -298,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                             HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
                         }
                         self.lastTranslatedResult = polished
-                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry)
+                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: polished, engine: "AI 润色", sourceApp: sourceApp)
                         if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target, entry: entry) }
                     }
                 } catch {
@@ -327,7 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         return nil
                     }
                     if !alternates.isEmpty { self.popup.showAlternates(alternates) }
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry)
+                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: translated, engine: primary.engine.displayName, sourceApp: sourceApp)
                     if TranslateSettings.shared.autoSpeak { self.speak(text: translated, target: target, entry: entry) }
                 case .failure(let error):
                     self.popup.showError(error.localizedDescription)
@@ -367,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 自己复制出去的译文、以及刚处理过的同一段文字不再重复触发
         guard trimmed != lastClipboardHandled, trimmed != lastTranslatedResult else { return }
         lastClipboardHandled = trimmed
-        translateText(trimmed, at: NSEvent.mouseLocation, entry: "clipboard")
+        translateText(trimmed, at: NSEvent.mouseLocation, entry: "copy")
     }
 }
 

@@ -286,7 +286,7 @@ final class MemoryRepository {
         return rows.isEmpty
     }
 
-    // 记忆候选
+    // 记忆候选（V1 起存 memory_points，memory_candidates 已迁移删表）
     @discardableResult
     func addCandidate(kind: String, content: String, confidence: Double,
                       sourceEventIDs: [String]) throws -> String {
@@ -295,27 +295,35 @@ final class MemoryRepository {
             .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         _ = try db.execute(
             """
-            INSERT INTO memory_candidates(id, kind, content, confidence, source_event_ids,
-                                          status, created_at, updated_at)
-            VALUES(?, ?, ?, ?, ?, 'pending', ?, ?);
+            INSERT INTO memory_points
+            (memory_id, term_id, type, summary, evidence_event_ids, confidence,
+             epistemic_status, status, created_at)
+            VALUES(?, '', ?, ?, ?, ?, 'system_inference', 'pending', ?);
             """,
-            [.text(id), .text(kind), .text(content), .double(confidence),
-             .text(idsJSON), .double(now()), .double(now())])
+            [.text(id), .text("candidate:" + kind), .text(content),
+             .text(idsJSON), .double(confidence), .double(now())])
         return id
     }
 
     /// 用户确认候选 -> 转为有效记忆（user_confirmed）。
     func confirmCandidate(id: String) throws {
-        let rows = try db.query("SELECT * FROM memory_candidates WHERE id = ?;", [.text(id)])
+        let rows = try db.query(
+            "SELECT * FROM memory_points WHERE memory_id = ?;", [.text(id)])
         guard let r = rows.first else { return }
-        _ = try addMemory(kind: r["kind"]?.stringValue ?? "",
-                          content: r["content"]?.stringValue ?? "",
+        let type = r["type"]?.stringValue ?? ""
+        let kind = type.hasPrefix("candidate:")
+            ? String(type.dropFirst("candidate:".count)) : type
+        _ = try addMemory(kind: kind,
+                          content: r["summary"]?.stringValue ?? "",
                           trustLevel: "user_confirmed",
                           confidence: 1,
                           sourceRef: "candidate:\(id)")
         _ = try db.execute(
-            "UPDATE memory_candidates SET status = 'accepted', updated_at = ? WHERE id = ?;",
-            [.double(now()), .text(id)])
+            """
+            UPDATE memory_points SET status = 'accepted',
+                epistemic_status = 'user_confirmed' WHERE memory_id = ?;
+            """,
+            [.text(id)])
     }
 }
 
