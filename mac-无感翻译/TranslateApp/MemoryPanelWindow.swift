@@ -316,7 +316,7 @@ final class MemoryPanelWindowController: NSWindowController,
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !app.isEmpty else { return }
         confirm(title: "排除该 App？",
-                message: "此后不再记录来自 \(app) 的翻译，并删除已记录的该 App 事件。") {
+                message: "此后在该 App 中复制不自动翻译、不记录翻译行为，并删除已记录的该 App 事件。手动划词/截图仍可翻译但不采集。关闭记忆采集只停止写入本地记忆，不会停止翻译请求发送。") {
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 try? DataLayer.shared.memoryService?.addExcludedApp(app)
                 DispatchQueue.main.async {

@@ -136,9 +136,11 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "autoSpeak") as? Bool ?? false }
         set { d.set(newValue, forKey: "autoSpeak") }
     }
-    /// 剪贴板监听：复制文字后自动翻译出悬浮窗
+    /// 剪贴板监听：复制文字后自动翻译出悬浮窗。
+    /// 隐私默认关：新安装/未保存过一律 false；已有安装由
+    /// ClipboardPrivacyMigration 一次性关闭，用户主动开启后才监听。
     var clipboardWatch: Bool {
-        get { d.object(forKey: "clipboardWatch") as? Bool ?? true }
+        get { d.object(forKey: "clipboardWatch") as? Bool ?? false }
         set { d.set(newValue, forKey: "clipboardWatch") }
     }
     /// 划词后先浮小「译」图标，点一下才翻译；关掉则恢复选中即弹窗

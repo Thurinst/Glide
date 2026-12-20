@@ -7,6 +7,40 @@ import CryptoKit
 /// 不含：翻译注入、反馈、MCP、推送、同步、向量、FSRS（阶段二起）。
 /// 推断均为弱信号：标签是候选（*_candidate），不判定用户能力。
 
+// MARK: - 剪贴板隐私（V1 修复：默认关 + 一次性迁移 + 敏感 App 前置拦截）
+
+/// 一次性隐私迁移：已有安装升级首启将 clipboardWatch 关掉并打标记，
+/// 只执行一次，之后永不覆盖用户主动选择；不影响其他设置。
+/// 返回 true 表示本次把原本开启的复制翻译关掉了（需提示用户）；
+/// 新安装/原本已关只打标记不提示。
+enum ClipboardPrivacyMigration {
+    static let versionKey = "clipboardPrivacyMigrationVersion"
+    static let currentVersion = 1
+    @discardableResult
+    static func runIfNeeded(defaults: UserDefaults = .standard) -> Bool {
+        guard defaults.integer(forKey: versionKey) < currentVersion else { return false }
+        let wasOn = defaults.object(forKey: "clipboardWatch") as? Bool ?? false
+        defaults.set(false, forKey: "clipboardWatch")
+        defaults.set(currentVersion, forKey: versionKey)
+        return wasOn
+    }
+}
+
+/// 复制翻译前置门（fail-closed 纯判定，可单测）。
+/// 限制（如实说明）：NSPasteboard 不提供可靠的剪贴板写入者身份，
+/// 来源只能用检测时刻的前台 App 近似，轮询延迟/快速切窗存在误判风险；
+/// 因此识别失败、排除名单未加载、命中排除、本 App 自身，一律不触发自动翻译。
+/// 本门不承诺绝对可靠的敏感 App 隔离。
+enum ClipboardGate {
+    static func allows(frontApp: String?, excludedApps: Set<String>?,
+                       ownBundleID: String?) -> Bool {
+        guard let excludedApps else { return false }        // 名单未加载：不翻
+        guard let frontApp, !frontApp.isEmpty else { return false } // 识别失败：不翻
+        if let ownBundleID, frontApp == ownBundleID { return false }
+        return !excludedApps.contains(frontApp)
+    }
+}
+
 // MARK: - 模型
 
 struct TermState {
@@ -98,6 +132,8 @@ final class MemorySettings {
     private(set) var collectEnabled = true
     private(set) var retrievalEnabled = true
     private(set) var excludedApps: Set<String> = []
+    /// 排除名单变化回调（DataLayer 同步主线程快照，供剪贴板前置门读取）
+    var onExcludedAppsChanged: ((Set<String>) -> Void)?
 
     init(_ db: Database) {
         self.db = db
@@ -117,6 +153,7 @@ final class MemorySettings {
         }
         let apps = (try? db.query("SELECT app_context FROM excluded_apps;")) ?? []
         excludedApps = Set(apps.compactMap { $0["app_context"]?.stringValue })
+        onExcludedAppsChanged?(excludedApps)
     }
 
     func setCollectEnabled(_ on: Bool) throws {

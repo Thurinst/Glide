@@ -65,7 +65,7 @@ final class SettingsWindowController: NSWindowController {
     private let doubleClickSelectCheck = NSButton(checkboxWithTitle: "双击选中时翻译：双击/三击选词也出「译」图标（关掉则双击选中不翻译）", target: nil, action: nil)
     private let popButtonCheck = NSButton(checkboxWithTitle: "点击「译」图标才翻译：划词后只显示小「译」图标，点一下才翻译（关掉则划词自动弹翻译）", target: nil, action: nil)
     private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
-    private let clipboardWatchCheck = NSButton(checkboxWithTitle: "复制翻译：复制文字后自动翻译出悬浮窗（关掉则复制不翻译）", target: nil, action: nil)
+    private let clipboardWatchCheck = NSButton(checkboxWithTitle: "复制翻译：监听普通复制并自动翻译（默认关；开启后复制的文本会发送给当前翻译引擎）", target: nil, action: nil)
     private let autoSpeakCheck = NSButton(checkboxWithTitle: "翻译完成后自动朗读译文", target: nil, action: nil)
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
     private let clipboardCheck = NSButton(checkboxWithTitle: "辅助功能读不到时，用 Cmd+C 兜底（推荐开）", target: nil, action: nil)
@@ -178,6 +178,7 @@ final class SettingsWindowController: NSWindowController {
             indented(doubleClickSelectCheck),
             popButtonCheck,
             clipboardWatchCheck,
+            hint("「复制翻译」与「记忆采集」相互独立：复制翻译决定是否监听复制并发送翻译请求；记忆采集（记忆面板内）决定翻译行为是否写入本地记忆。关闭记忆采集不会停止翻译请求发送。敏感 App 排除名单内的 App 中复制不自动翻译；来源靠前台 App 近似判断，快速切窗可能误判。"),
             recordHistoryCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,

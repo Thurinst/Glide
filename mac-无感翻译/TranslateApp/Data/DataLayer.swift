@@ -19,6 +19,8 @@ final class DataLayer {
     private(set) var memoryQuery: MemoryQueryService?
     private(set) var lastError: String?
     private(set) var isReady = false
+    /// 敏感 App 排除名单主线程快照：nil = 尚未加载（剪贴板前置门 fail-closed）。
+    private(set) var excludedAppsSnapshot: Set<String>?
 
     /// 数据目录：~/Library/Application Support/无感翻译/TranslationMemory/
     static func defaultDirectory() -> String {
@@ -83,6 +85,13 @@ final class DataLayer {
         }
         statistics = stats
         memoryService = memService
+        memService.settings.onExcludedAppsChanged = { [weak self] apps in
+            DispatchQueue.main.async { self?.excludedAppsSnapshot = apps }
+        }
+        let initialExcluded = memService.settings.excludedApps
+        DispatchQueue.main.async { [weak self] in
+            self?.excludedAppsSnapshot = initialExcluded
+        }
         memoryQuery = MemoryQueryService(db, settings: memService.settings)
         // 迁移后由 L0 重建 L1（旧事件 term_id 已回填）；失败不阻塞翻译
         try? memService.recomputeAllTerms()

@@ -32,6 +32,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.setActivationPolicy(.accessory) // 不占 Dock
 
+        // 隐私迁移（一次性）：已有安装升级首启关闭复制翻译并提示；
+        // 之后永不覆盖用户选择。须在剪贴板监听启动前执行。
+        if ClipboardPrivacyMigration.runIfNeeded() {
+            DispatchQueue.main.async {
+                NSApp.activate()
+                let alert = NSAlert()
+                alert.messageText = "复制翻译已关闭"
+                alert.informativeText = "为保护隐私，升级后「复制翻译」已默认关闭，普通复制不会再自动翻译。需要时可在 设置 → 通用 里重新开启；开启后复制的文本会发送给当前配置的翻译引擎。"
+                alert.addButton(withTitle: "知道了")
+                alert.runModal()
+            }
+        }
+
         // 预热朗读管线：把嗓音提前加载好，避免第一次点朗读时现加载导致开头卡顿
         SpeechService.shared.prewarm()
 
@@ -291,9 +304,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func translateText(_ text: String, at point: NSPoint, entry: String = "selection") {
-        let sourceApp = NSWorkspace.shared.frontmostApplication?
-            .bundleIdentifier ?? ""
+    private func translateText(_ text: String, at point: NSPoint, entry: String = "selection",
+                               sourceAppOverride: String? = nil) {
+        let sourceApp = sourceAppOverride
+            ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         popButton.hide()
         monitor.noteHandled(text)
         translateTask?.cancel()
@@ -310,11 +324,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     if Task.isCancelled { return }
                     await MainActor.run {
                         self.popup.showResult(polished, engineName: "AI 润色")
-                        if TranslateSettings.shared.recordSelectionHistory {
-                            HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
-                        }
                         self.lastTranslatedResult = polished
-                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: polished, engine: "AI 润色", sourceApp: sourceApp)
+                        if self.canPersist(entry: entry, sourceApp: sourceApp) {
+                            if TranslateSettings.shared.recordSelectionHistory {
+                                HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
+                            }
+                            DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: polished, engine: "AI 润色", sourceApp: sourceApp)
+                        }
                         if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target, entry: entry) }
                     }
                 } catch {
@@ -334,22 +350,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 switch primary.result {
                 case .success(let translated):
                     self.popup.showResult(translated, engineName: primary.engine.displayName)
-                    if TranslateSettings.shared.recordSelectionHistory {
-                        HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName, sourceLang: detected, targetLang: normalizedTarget)
-                    }
                     self.lastTranslatedResult = translated
                     let alternates: [(title: String, text: String)] = results.filter { $0.engine != primary.engine }.compactMap { item in
                         if case .success(let value) = item.result { return (item.engine.displayName, value) }
                         return nil
                     }
                     if !alternates.isEmpty { self.popup.showAlternates(alternates) }
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: translated, engine: primary.engine.displayName, sourceApp: sourceApp)
+                    if self.canPersist(entry: entry, sourceApp: sourceApp) {
+                        if TranslateSettings.shared.recordSelectionHistory {
+                            HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName, sourceLang: detected, targetLang: normalizedTarget)
+                        }
+                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: translated, engine: primary.engine.displayName, sourceApp: sourceApp)
+                    }
                     if TranslateSettings.shared.autoSpeak { self.speak(text: translated, target: target, entry: entry) }
                 case .failure(let error):
                     self.popup.showError(error.localizedDescription)
                 }
             }
         }
+    }
+
+    /// 异步回调写持久化前复查：自动复制翻译若来源 App 已被加入排除
+    /// （或名单状态不明），不写 history.json、不写记忆事件。
+    /// 已发送的请求与弹窗无法撤回，此为第二道防线。
+    private func canPersist(entry: String, sourceApp: String) -> Bool {
+        guard entry == "copy" else { return true }
+        return ClipboardGate.allows(frontApp: sourceApp,
+                                    excludedApps: DataLayer.shared.excludedAppsSnapshot,
+                                    ownBundleID: Bundle.main.bundleIdentifier)
     }
 
     private func speak(text: String, target: String, entry: String) {
@@ -377,13 +405,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         guard pb.changeCount != lastClipboardChangeCount else { return }
         lastClipboardChangeCount = pb.changeCount
+        // 敏感 App 前置拦截（fail-closed）：读剪贴板文本之前先判定来源。
+        // NSPasteboard 不提供写入者身份，只能用此刻前台 App 近似，
+        // 轮询延迟/快速切窗有误判风险，不承诺绝对隔离；不确定即不翻：
+        // 不读文本、不弹窗、不发引擎、不写 history/记忆任何持久化。
+        let frontApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        guard ClipboardGate.allows(frontApp: frontApp,
+                                   excludedApps: DataLayer.shared.excludedAppsSnapshot,
+                                   ownBundleID: Bundle.main.bundleIdentifier) else { return }
         guard let s = pb.string(forType: .string) else { return }
         let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 1, trimmed.count <= 5000 else { return }
         // 自己复制出去的译文、以及刚处理过的同一段文字不再重复触发
         guard trimmed != lastClipboardHandled, trimmed != lastTranslatedResult else { return }
         lastClipboardHandled = trimmed
-        translateText(trimmed, at: NSEvent.mouseLocation, entry: "copy")
+        translateText(trimmed, at: NSEvent.mouseLocation, entry: "copy",
+                      sourceAppOverride: frontApp)
     }
 }
 

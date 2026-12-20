@@ -774,5 +774,64 @@ do {
     check(d.isExpired(now: 1000), "p0 deadline expired later")
 }
 
+
+// MARK: 剪贴板隐私修复（默认关/一次性迁移/前置门 fail-closed）
+do {
+    func freshDefaults() -> UserDefaults {
+        let suite = "glide-privacy-test-\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: suite)!
+        d.removePersistentDomain(forName: suite)
+        return d
+    }
+    // 新安装：无值默认关，迁移只打标记不提示
+    let d1 = freshDefaults()
+    check((d1.object(forKey: "clipboardWatch") as? Bool ?? false) == false,
+          "privacy new install default off")
+    check(ClipboardPrivacyMigration.runIfNeeded(defaults: d1) == false,
+          "privacy migration new install no prompt")
+    check(d1.bool(forKey: "clipboardWatch") == false, "privacy migration sets off")
+    // 旧安装原本开：一次性关并提示；用户重新开启后重启不覆盖
+    let d2 = freshDefaults()
+    d2.set(true, forKey: "clipboardWatch")
+    d2.set("keep", forKey: "otherSetting")
+    check(ClipboardPrivacyMigration.runIfNeeded(defaults: d2) == true,
+          "privacy migration old on -> off with prompt")
+    check(d2.bool(forKey: "clipboardWatch") == false, "privacy migration forced off once")
+    check(d2.string(forKey: "otherSetting") == "keep", "privacy migration keeps other settings")
+    d2.set(true, forKey: "clipboardWatch") // 用户主动重新开启
+    check(ClipboardPrivacyMigration.runIfNeeded(defaults: d2) == false,
+          "privacy migration runs only once")
+    check(d2.bool(forKey: "clipboardWatch") == true,
+          "privacy user re-enable survives restart/upgrade")
+    // 旧安装原本关：不提示
+    let d3 = freshDefaults(); d3.set(false, forKey: "clipboardWatch")
+    check(ClipboardPrivacyMigration.runIfNeeded(defaults: d3) == false,
+          "privacy migration old off no prompt")
+
+    // 前置门：敏感命中/识别失败/名单未加载/自身 -> 拦；普通 -> 放
+    let excluded: Set<String> = ["com.example.bank"]
+    check(!ClipboardGate.allows(frontApp: "com.example.bank", excludedApps: excluded, ownBundleID: "com.pudding.wuganfanyi"),
+          "gate blocks excluded app")
+    check(ClipboardGate.allows(frontApp: "com.apple.Safari", excludedApps: excluded, ownBundleID: "com.pudding.wuganfanyi"),
+          "gate allows normal app")
+    check(!ClipboardGate.allows(frontApp: nil, excludedApps: excluded, ownBundleID: nil),
+          "gate fail-closed unknown source")
+    check(!ClipboardGate.allows(frontApp: "", excludedApps: excluded, ownBundleID: nil),
+          "gate fail-closed empty source")
+    check(!ClipboardGate.allows(frontApp: "com.apple.Safari", excludedApps: nil, ownBundleID: nil),
+          "gate fail-closed excluded list not loaded")
+    check(!ClipboardGate.allows(frontApp: "com.pudding.wuganfanyi", excludedApps: excluded, ownBundleID: "com.pudding.wuganfanyi"),
+          "gate blocks own app")
+    check(ClipboardGate.allows(frontApp: "com.apple.Safari", excludedApps: [], ownBundleID: nil),
+          "gate allows when list loaded empty")
+    // 连续复制/快速切窗的判定序列：每一次独立判定，敏感时刻必拦
+    let seq = ["com.apple.Safari", "com.example.bank", nil, "com.apple.Safari"]
+    let decisions = seq.map { ClipboardGate.allows(frontApp: $0, excludedApps: excluded, ownBundleID: nil) }
+    check(decisions == [true, false, false, true], "gate per-copy independent decisions")
+    // 两开关独立：采集关不影响门放行，门拦不依赖采集开关
+    check(ClipboardGate.allows(frontApp: "com.apple.Safari", excludedApps: excluded, ownBundleID: nil),
+          "gate independent of collect switch")
+}
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
