@@ -21,8 +21,10 @@ final class PopupWindow: NSPanel {
     private var pinButton: NSButton!
     /// 主纵向容器（存下来，后面按实际内容量它的高度来调窗口）
     private let contentStack = NSStackView()
-    /// Esc 全局监听：弹窗不抢焦点所以收不到按键，用全局监听在 Esc 时关窗
+    /// Esc 监听（全局+本地常驻）：弹窗不抢焦点时按键去别的 App 靠全局；
+    /// 点过弹窗按钮后本 App 激活、全局监听收不到，靠本地。两者都只在可见时动作。
     private var escMonitor: Any?
+    private var escLocalMonitor: Any?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150),
@@ -154,11 +156,14 @@ final class PopupWindow: NSPanel {
             alternatesStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             actions.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
         ])
-        // Esc 全局监听：弹窗不抢焦点，Esc 按键不会送到它这里；全局监听到 Esc 且弹窗可见时关窗
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.isVisible, event.keyCode == 53 else { return }
-            SpeechService.shared.stop() // Esc 停朗读并关弹窗（截图会话有自己的 Esc 监听，互不影响）
-            self.orderOut(nil)
+            self.dismissByEsc()
+        }
+        escLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self, self.isVisible, event.keyCode == 53 else { return event }
+            self.dismissByEsc()
+            return nil // 吞掉 Esc，不让它再触发其他取消动作
         }
     }
 
@@ -223,6 +228,9 @@ final class PopupWindow: NSPanel {
         pinButton.contentTintColor = pinned ? .controlAccentColor : nil
     }
     @objc private func closePopup() { SpeechService.shared.stop(); orderOut(nil) }
+
+    /// Esc 关闭：停朗读并关弹窗（截图会话有自己的 Esc 监听，互不影响）
+    private func dismissByEsc() { SpeechService.shared.stop(); orderOut(nil) }
 
     /// 对外隐藏：右键出菜单、切换 App 等场景调用
     func hide() { orderOut(nil) }

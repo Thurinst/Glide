@@ -424,6 +424,15 @@ do {
         "SELECT COUNT(*) AS c FROM behavior_events WHERE type='play_translation' AND trigger='auto';")
         .first?["c"]?.intValue ?? 0
     check(trig == 1, "stats playback trigger recorded")
+    // 听过的词关联：原文/译文分列，词+次数
+    check(sum.playedOriginalWords.first?.text == "hello"
+          && sum.playedOriginalWords.first?.count == 2,
+          "stats played original words linked")
+    check(sum.playedTranslationWords.first?.text == "你好"
+          && sum.playedTranslationWords.first?.count == 2,
+          "stats played translation words linked")
+    check(stats.summary(range: .today).playedOriginalWords.first?.count == 2,
+          "stats played words follow range")
 
     // 时间窗：旧事件（8 天前）不进今日/本周，进累计
     let old = Date().addingTimeInterval(-8 * 24 * 3600)

@@ -59,6 +59,11 @@ enum StatisticsRange: String, CaseIterable {
     }
 }
 
+struct PlayedWord {
+    var text: String
+    var count: Int64
+}
+
 struct StatisticsSummary {
     var translationCount: Int64 = 0
     var playOriginalCount: Int64 = 0
@@ -67,10 +72,19 @@ struct StatisticsSummary {
     /// 语言方向分布，键如 "en->zh"（仅翻译事件）。
     var directionCounts: [String: Int64] = [:]
     /// 统计起始时间：首个真实事件时间；无事件为 nil。不伪造历史。
+    /// 听过原文的词（词+次数，降序，随档位）
+    var playedOriginalWords: [PlayedWord] = []
+    /// 听过译文的词（词+次数，降序，随档位）
+    var playedTranslationWords: [PlayedWord] = []
     var statisticsStartAt: Date?
     var isEmpty: Bool {
         translationCount == 0 && playOriginalCount == 0 && playTranslationCount == 0
     }
+}
+
+extension Notification.Name {
+    /// 新统计事件写入后发出，统计页打开期间据此实时刷新
+    static let statisticsDidChange = Notification.Name("com.pudding.wuganfanyi.statisticsDidChange")
 }
 
 final class StatisticsService {
@@ -124,6 +138,7 @@ final class StatisticsService {
             do {
                 try self.recordTranslationSuccessSync(
                     text: text, sourceLang: sourceLang, targetLang: targetLang, entry: entry)
+                NotificationCenter.default.post(name: .statisticsDidChange, object: nil)
             } catch { self.lastError = "\(error)" }
         }
     }
@@ -135,6 +150,7 @@ final class StatisticsService {
             do {
                 try self.recordPlaybackSuccessSync(
                     text: text, kind: kind, trigger: trigger, entry: entry)
+                NotificationCenter.default.post(name: .statisticsDidChange, object: nil)
             } catch { self.lastError = "\(error)" }
         }
     }
@@ -312,10 +328,30 @@ final class StatisticsService {
             let key = "\(row["source_lang"]?.stringValue ?? "")->\(row["target_lang"]?.stringValue ?? "")"
             result.directionCounts[key] = row["c"]?.intValue ?? 0
         }
+        result.playedOriginalWords = playedWords(type: "play_original", startValue: startValue)
+        result.playedTranslationWords = playedWords(type: "play_translation", startValue: startValue)
         if let first = (try? db.query(
             "SELECT MIN(occurred_at) AS t FROM behavior_events;"))?.first?["t"]?.doubleValue {
             result.statisticsStartAt = Date(timeIntervalSince1970: first)
         }
         return result
+    }
+
+    /// 某类播放事件按词形聚合（事件写入时已关联 form_id），次数降序。
+    private func playedWords(type: String, startValue: Double) -> [PlayedWord] {
+        let rows = (try? db.query(
+            """
+            SELECT wf.form AS word, COUNT(*) AS c
+            FROM behavior_events be
+            JOIN word_forms wf ON wf.id = be.form_id
+            WHERE be.occurred_at >= ? AND be.type = ?
+            GROUP BY be.form_id, wf.form
+            ORDER BY c DESC, MAX(be.occurred_at) DESC
+            LIMIT 50;
+            """, [.double(startValue), .text(type)])) ?? []
+        return rows.compactMap { row in
+            guard let word = row["word"]?.stringValue, !word.isEmpty else { return nil }
+            return PlayedWord(text: word, count: row["c"]?.intValue ?? 0)
+        }
     }
 }

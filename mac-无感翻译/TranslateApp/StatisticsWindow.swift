@@ -8,6 +8,8 @@ final class StatisticsWindowController: NSWindowController {
         trackingMode: .selectOne, target: nil, action: nil)
     private let bodyLabel = NSTextField(labelWithString: "")
     private let footnoteLabel = NSTextField(labelWithString: "")
+    private var changeObserver: NSObjectProtocol?
+    private var reloadGeneration = 0
 
     convenience init() {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
@@ -17,6 +19,16 @@ final class StatisticsWindowController: NSWindowController {
         self.init(window: win)
         buildUI()
         rangeControl.selectedSegment = 0
+        // 打开期间新事件实时刷新；窗口重新激活时也刷新一次兜底
+        changeObserver = NotificationCenter.default.addObserver(
+            forName: .statisticsDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self, self.window?.isVisible == true else { return }
+            self.reload(quiet: true)
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowBecameKey),
+            name: NSWindow.didBecomeKeyNotification, object: win)
         reload()
     }
 
@@ -36,7 +48,18 @@ final class StatisticsWindowController: NSWindowController {
         footnoteLabel.usesSingleLineMode = false
         footnoteLabel.cell?.wraps = true
         footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
-        let stack = NSStackView(views: [rangeControl, bodyLabel, footnoteLabel])
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.drawsBackground = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = bodyLabel
+        NSLayoutConstraint.activate([
+            bodyLabel.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
+            bodyLabel.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
+            bodyLabel.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
+            bodyLabel.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+        ])
+        let stack = NSStackView(views: [rangeControl, scroll, footnoteLabel])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = DesignSystem.space16
@@ -46,22 +69,32 @@ final class StatisticsWindowController: NSWindowController {
             stack.topAnchor.constraint(equalTo: content.topAnchor, constant: DesignSystem.space20),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: DesignSystem.space20),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DesignSystem.space20),
-            bodyLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            scroll.heightAnchor.constraint(equalToConstant: 300),
             footnoteLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
     }
 
     @objc private func rangeChanged() { reload() }
+    @objc private func windowBecameKey() { reload(quiet: true) }
 
-    private func reload() {
+    deinit {
+        if let changeObserver { NotificationCenter.default.removeObserver(changeObserver) }
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func reload(quiet: Bool = false) {
         let range = StatisticsRange.allCases[max(0, rangeControl.selectedSegment)]
-        bodyLabel.stringValue = "加载中…"
-        // 查询走后台队列，不阻塞主线程
+        if !quiet { bodyLabel.stringValue = "加载中…" }
+        reloadGeneration += 1
+        let generation = reloadGeneration
+        // 查询走后台队列，不阻塞主线程；过期结果丢弃防覆盖新数据
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let summary = DataLayer.shared.statistics?.summary(range: range)
                 ?? StatisticsSummary()
             DispatchQueue.main.async {
-                self?.render(summary: summary, range: range)
+                guard let self, self.reloadGeneration == generation else { return }
+                self.render(summary: summary, range: range)
             }
         }
     }
@@ -84,6 +117,20 @@ final class StatisticsWindowController: NSWindowController {
                 lines.append("语言方向")
                 for (dir, count) in summary.directionCounts.sorted(by: { $0.value > $1.value }) {
                     lines.append("  \(Self.directionLabel(dir))：\(count)")
+                }
+            }
+            if !summary.playedOriginalWords.isEmpty {
+                lines.append("")
+                lines.append("听过原文的词")
+                for w in summary.playedOriginalWords {
+                    lines.append("  \(w.text)：\(w.count) 次")
+                }
+            }
+            if !summary.playedTranslationWords.isEmpty {
+                lines.append("")
+                lines.append("听过译文的词")
+                for w in summary.playedTranslationWords {
+                    lines.append("  \(w.text)：\(w.count) 次")
                 }
             }
             bodyLabel.stringValue = lines.joined(separator: "\n")
