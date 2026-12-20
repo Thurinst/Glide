@@ -6,6 +6,8 @@
 	<string>无感翻译</string>
 	<key>CFBundleExecutable</key>
 	<string>无感翻译</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon.icns</string>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
