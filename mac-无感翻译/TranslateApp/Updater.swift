@@ -19,12 +19,12 @@ final class AppUpdater: NSObject {
     private let webLatestURL = URL(string: "https://github.com/Thurinst/Glide/releases/latest")!
     /// 手动下载的发布页（限流提示里「打开发布页」按钮用）
     private let releasesPageURL = URL(string: "https://github.com/Thurinst/Glide/releases")!
-    private let dmgPrefix = "Glide-mac-"
+    private let dmgPrefixes = ["Wuglow-mac-", "Glide-mac-"] // 改名过渡期双名兼容
     private let dmgSuffix = ".dmg"
     private let appName = "无感翻译.app"
     private let logPath = "/tmp/glide-update.log"
-    /// 从 release 网页 HTML 里找 Glide-mac-x.y.z.dmg 的正则（用 [.] 写字面点，避免反斜杠转义）
-    private static let dmgNameRegex = try? NSRegularExpression(pattern: "Glide-mac-([0-9]+[.][0-9]+[.][0-9]+)[.]dmg")
+    /// 从 release 网页 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容） 的正则（用 [.] 写字面点，避免反斜杠转义）
+    private static let dmgNameRegex = try? NSRegularExpression(pattern: "(?:Wuglow|Glide)-mac-([0-9]+[.][0-9]+[.][0-9]+)[.]dmg")
 
     // MARK: 状态
 
@@ -57,10 +57,10 @@ final class AppUpdater: NSObject {
         return .orderedSame
     }
 
-    /// 从 .dmg 文件名解析 Mac 版本号：Glide-mac-2.1.2.dmg → 2.1.2
+    /// 从 .dmg 文件名解析 Mac 版本号：Wuglow-mac-2.1.2.dmg → 2.1.2
     static func version(fromDMGName name: String) -> String? {
-        guard name.hasPrefix("Glide-mac-"), name.hasSuffix(".dmg") else { return nil }
-        let v = name.dropFirst("Glide-mac-".count).dropLast(".dmg".count)
+        guard name.hasSuffix(".dmg"), let prefix = ["Wuglow-mac-", "Glide-mac-"].first(where: { name.hasPrefix($0) }) else { return nil }
+        let v = name.dropFirst(prefix.count).dropLast(".dmg".count)
         return v.isEmpty ? nil : String(v)
     }
 
@@ -79,7 +79,7 @@ final class AppUpdater: NSObject {
         checking = true
         var req = URLRequest(url: repoLatestURL)
         req.timeoutInterval = 15
-        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("Wuglow-Updater", forHTTPHeaderField: "User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
@@ -122,14 +122,14 @@ final class AppUpdater: NSObject {
     /// 网页备用通道：不走 api.github.com，不占 API 额度，分两步——
     /// 1) GET https://github.com/Thurinst/Glide/releases/latest（302 跳到最新 release 的 tag 页），从最终 URL 取 tag；
     /// 2) GET https://github.com/Thurinst/Glide/releases/expanded_assets/{tag}（GitHub 自己加载附件列表用的接口），
-    /// 从返回的附件列表片段里正则找 Glide-mac-x.y.z.dmg 取 Mac 版本号。
+    /// 从返回的附件列表片段里正则找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容） 取 Mac 版本号。
     /// 注意：release 页首屏 HTML 里不含附件文件名（附件列表是 AJAX 另取的），只对首屏做正则取不到版本号，
     /// 所以必须有第二步。两个都拿到且高于当前版本时弹确认框（无更新日志，只显示版本号）；
     /// 拿不到就按限流/网络失败提示。
     private func checkViaWebPage(silent: Bool, rateLimited: Bool) {
         var req = URLRequest(url: webLatestURL)
         req.timeoutInterval = 15
-        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("Wuglow-Updater", forHTTPHeaderField: "User-Agent")
         // dataTask 默认跟随重定向；最终 URL 从 resp.url 取
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
@@ -145,7 +145,7 @@ final class AppUpdater: NSObject {
         }.resume()
     }
 
-    /// 网页备用通道第二步：取 release 的附件列表片段，从里面正则找 Glide-mac-x.y.z.dmg；
+    /// 网页备用通道第二步：取 release 的附件列表片段，从里面正则找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容）；
     /// 拿到版本号且高于当前版本时弹确认框，否则按限流/网络失败提示。
     private func fetchMacVersionFromExpandedAssets(tag: String, silent: Bool, rateLimited: Bool) {
         guard let url = URL(string: "https://github.com/Thurinst/Glide/releases/expanded_assets/\(tag)") else {
@@ -155,7 +155,7 @@ final class AppUpdater: NSObject {
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 15
-        req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
+        req.setValue("Wuglow-Updater", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
             // 第二步失败时用 tag 本身的版本号兜底（tag 与 Mac 版本已统一），
@@ -178,7 +178,7 @@ final class AppUpdater: NSObject {
                 if !silent { self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。") }
                 return
             }
-            guard let downloadURL = URL(string: "https://github.com/Thurinst/Glide/releases/download/\(tag)/Glide-mac-\(newVersion).dmg") else {
+            guard let downloadURL = URL(string: "https://github.com/Thurinst/Glide/releases/download/\(tag)/Wuglow-mac-\(newVersion).dmg") else {
                 self.finishChecking()
                 if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
                 return
@@ -190,7 +190,7 @@ final class AppUpdater: NSObject {
         }.resume()
     }
 
-    /// 从附件列表片段 HTML 里找 Glide-mac-x.y.z.dmg，取 Mac 版本号；找不到返回 nil
+    /// 从附件列表片段 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容），取 Mac 版本号；找不到返回 nil
     private static func macVersion(fromReleasePageHTML html: String) -> String? {
         guard let regex = dmgNameRegex,
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
@@ -221,7 +221,7 @@ final class AppUpdater: NSObject {
 
     private func handleRelease(_ release: ReleaseInfo, silent: Bool) {
         DispatchQueue.main.async {
-            guard let asset = release.assets.first(where: { $0.name.hasPrefix(self.dmgPrefix) && $0.name.hasSuffix(self.dmgSuffix) }),
+            guard let asset = release.assets.first(where: { asset in self.dmgPrefixes.contains(where: { asset.name.hasPrefix($0) }) && asset.name.hasSuffix(self.dmgSuffix) }),
                   let newVersion = Self.version(fromDMGName: asset.name) else {
                 if !silent { self.showAlert(title: "检查更新失败", message: "最新 Release 里没有找到 Mac 安装包。") }
                 return

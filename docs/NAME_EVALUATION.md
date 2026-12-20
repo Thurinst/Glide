@@ -31,3 +31,6 @@
 
 ## 推荐
 首选 **Wugan**（与无感同源、独占、好读），备选 Linglide。等用户选定后实施，本报告不改任何代码。
+
+## 决策（2026-12-21）
+用户选定 **Wuglow**（无感 Wu+glow，未搜到同名项目/产品）。已实施品牌层改名：产物名 Wuglow-*、Updater 双名兼容、README 标题；Bundle ID/数据目录/中文名不变；仓库 Thurinst/Glide 改名待用户在 GitHub 操作，改后旧链接重定向、Updater URL 可再切换。
