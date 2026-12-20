@@ -1,10 +1,10 @@
-# 无感翻译 — Edge 扩展
+# 无感翻译 Wuglow — Edge 扩展
 
 沉浸式翻译平替，专为 Microsoft Edge 打包。Edge 与 Chrome 同为 Chromium 内核，所以扩展代码与 Chrome 版完全相同（Manifest V3），不用改一行代码就能在 Edge 里跑。
 
 - `Alt+T` 全文双语对照翻译，再按还原；划词自动弹小窗；`Alt+Q` 翻译选中
 - 翻译源：Google 免费（默认，不用 Key）/ AI 大模型（OpenAI 兼容）/ DeepL
-- 设置：点工具栏的「无感翻译」图标 → 设置，可换引擎、填自己的 API Key、开关双语对照和自动翻译
+- 设置：点工具栏的「无感翻译 Wuglow」图标 → 设置，可换引擎、填自己的 API Key、开关双语对照和自动翻译
 
 ## 安装（Edge）
 
