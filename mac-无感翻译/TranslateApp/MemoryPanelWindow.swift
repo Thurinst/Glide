@@ -109,11 +109,14 @@ final class MemoryPanelWindowController: NSWindowController,
                                         action: #selector(deleteSelectedTerm))
         let exportButton = NSButton(title: "导出记忆 JSON", target: self,
                                     action: #selector(exportMemory))
+        let exportMdButton = NSButton(title: "导出 .md 记忆", target: self,
+                                      action: #selector(exportMarkdown))
         let deleteHistoryButton = NSButton(title: "删除历史", target: self,
                                            action: #selector(deleteHistory))
         let clearButton = NSButton(title: "清空全部记忆", target: self,
                                    action: #selector(clearAllMemory))
         let dangerRow = NSStackView(views: [deleteTermButton, exportButton,
+                                            exportMdButton,
                                             deleteHistoryButton, clearButton])
         dangerRow.orientation = .horizontal
         dangerRow.spacing = DesignSystem.space8
@@ -375,6 +378,26 @@ final class MemoryPanelWindowController: NSWindowController,
                     self?.detailLabel.stringValue = "已导出到 \(url.path)"
                 } else {
                     self?.detailLabel.stringValue = "导出失败：数据层未就绪。"
+                }
+            }
+        }
+    }
+
+    /// 生成 MEMORY.md/STYLE.md/PROFILE.md 到数据目录并在 Finder 中显示。
+    @objc private func exportMarkdown() {
+        detailLabel.stringValue = "正在生成 .md 记忆…"
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let paths = DataLayer.shared.exportMemoryMarkdown()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let paths, let first = paths.first {
+                    self.detailLabel.stringValue =
+                        "已生成 MEMORY.md / STYLE.md / PROFILE.md："
+                        + (first as NSString).deletingLastPathComponent
+                    NSWorkspace.shared.activateFileViewerSelecting(
+                        paths.map { URL(fileURLWithPath: $0) })
+                } else {
+                    self.detailLabel.stringValue = "生成失败：数据层未就绪。"
                 }
             }
         }

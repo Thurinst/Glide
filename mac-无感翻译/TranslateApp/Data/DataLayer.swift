@@ -17,6 +17,9 @@ final class DataLayer {
     private(set) var statistics: StatisticsService?
     private(set) var memoryService: MemoryService?
     private(set) var memoryQuery: MemoryQueryService?
+    private(set) var memoryMarkdown: MemoryMarkdownExporter?
+    /// 数据目录（memory.db 与 .md 记忆层所在目录），bootstrap 时记录。
+    private(set) var dataDirectory: String?
     private(set) var lastError: String?
     private(set) var isReady = false
     /// 敏感 App 排除名单主线程快照：nil = 尚未加载（剪贴板前置门 fail-closed）。
@@ -93,6 +96,9 @@ final class DataLayer {
             self?.excludedAppsSnapshot = initialExcluded
         }
         memoryQuery = MemoryQueryService(db, settings: memService.settings)
+        memoryMarkdown = MemoryMarkdownExporter(
+            db, query: memoryQuery!, settings: memService.settings)
+        dataDirectory = directory
         // 迁移后由 L0 重建 L1（旧事件 term_id 已回填）；失败不阻塞翻译
         try? memService.recomputeAllTerms()
         isReady = true
@@ -102,6 +108,14 @@ final class DataLayer {
         let files = (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
         return files.filter { $0.hasPrefix("memory-backup-") && $0.hasSuffix(".db") }
             .sorted().last.map { directory + "/" + $0 }
+    }
+
+    /// 生成 .md 记忆层（MEMORY.md/STYLE.md/PROFILE.md）到数据目录，返回路径。
+    /// 调用方须在后台队列执行；未就绪返回 nil。
+    func exportMemoryMarkdown() -> [String]? {
+        guard isReady, let exporter = memoryMarkdown,
+              let directory = dataDirectory else { return nil }
+        return try? exporter.write(to: directory)
     }
 
     /// 翻译成功后统一记录（Phase 3）。未就绪静默跳过，绝不阻塞主流程。

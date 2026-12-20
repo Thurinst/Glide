@@ -36,6 +36,7 @@
 		916DD2332BC04BD0A9D7EDB0 /* StatisticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */; };
 		C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */; };
 		C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */; };
+		C1A2B3C4D5E6F708192A3B50 /* MemoryMarkdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */; };
 		6693EE4F3BB4C257167353E1 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
@@ -82,6 +83,7 @@
 		B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatisticsService.swift; sourceTree = "<group>"; };
 		C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryService.swift; sourceTree = "<group>"; };
 		C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPanelWindow.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMarkdown.swift; sourceTree = "<group>"; };
 		1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -185,6 +187,7 @@
 				4C8013A0A078918BE40A29B1 /* KeychainStore.swift */,
 				B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */,
 				C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */,
+				C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -319,6 +322,7 @@
 				916DD2332BC04BD0A9D7EDB0 /* StatisticsService.swift in Sources */,
 				C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */,
 				C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B50 /* MemoryMarkdown.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

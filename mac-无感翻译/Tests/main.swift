@@ -869,5 +869,72 @@ do {
           "gate independent of collect switch")
 }
 
+// MARK: .md 记忆层（MEMORY/STYLE/PROFILE 派生摘要，数据库为底账）
+do {
+    let mddir = tmp + "-memory-md"
+    let mdlayer = DataLayer()
+    try mdlayer.bootstrap(directory: mddir, legacyHistory: mddir + "/none.json")
+    guard let mddb = mdlayer.database, let mdstats = mdlayer.statistics,
+          let exporter = mdlayer.memoryMarkdown,
+          let mdmem = mdlayer.memoryService else {
+        check(false, "md services ready"); throw NSError(domain: "t", code: 3)
+    }
+    // 空状态：无数据写说明，不编造
+    let empty = exporter.render()
+    check(empty.memory.contains("暂无") && !empty.memory.contains("regression"),
+          "md empty state no fabrication")
+    check(empty.style.contains("暂无术语偏好"), "md style empty state")
+    check(empty.profile.contains("尚无足够证据判定语言水平"),
+          "md profile no level fabrication")
+
+    // 有数据：高发词进 MEMORY，术语/纠错进 STYLE，方向进 PROFILE
+    for _ in 0..<3 {
+        _ = try mdstats.recordTranslationSuccessSync(
+            text: "regression", sourceLang: "en", targetLang: "zh",
+            entry: "selection", translationText: "回归测试", engine: "test")
+    }
+    let now = Date().timeIntervalSince1970
+    _ = try mddb.execute(
+        """
+        INSERT INTO glossary(id, term, translation, domain, note, priority,
+                             is_abbreviation, created_at, updated_at)
+        VALUES('g1', 'regression', '回归测试', '汽车测试', '', 1, 0, ?, ?);
+        """, [.double(now), .double(now)])
+    _ = try mddb.execute(
+        """
+        INSERT INTO corrections(id, original, wrong_translation,
+                                correct_translation, context, created_at)
+        VALUES('c1', 'regression', '回归分析', '回归测试', '汽车测试', ?);
+        """, [.double(now)])
+    let files = exporter.render()
+    check(files.memory.contains("regression") && files.memory.contains("近期高发"),
+          "md memory contains high frequency term")
+    check(files.style.contains("回归测试") && files.style.contains("汽车测试")
+          && files.style.contains("回归分析"),
+          "md style contains glossary and correction")
+    check(files.profile.contains("en->zh"), "md profile contains direction")
+    check(files.memory.contains("弱信号") && files.profile.contains("置信度"),
+          "md weak signal and confidence labeled")
+
+    // 写入数据目录：三文件落盘且内容一致
+    let paths = try exporter.write(to: mddir)
+    check(paths.count == 3
+          && paths.allSatisfy { FileManager.default.fileExists(atPath: $0) },
+          "md three files written")
+    let onDisk = (try? String(contentsOfFile: mddir + "/MEMORY.md",
+                              encoding: .utf8)) ?? ""
+    check(onDisk.contains("regression"), "md memory file on disk content")
+    check(mdlayer.exportMemoryMarkdown()?.count == 3,
+          "md datalayer export entry")
+
+    // 检索关闭：只生成说明，不导出词条
+    try mdmem.settings.setRetrievalEnabled(false)
+    let closed = exporter.render()
+    check(closed.memory.contains("记忆检索已关闭")
+          && !closed.memory.contains("regression"),
+          "md retrieval off exports nothing")
+    try mdmem.settings.setRetrievalEnabled(true)
+} catch { check(false, "md threw: \(error)") }
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

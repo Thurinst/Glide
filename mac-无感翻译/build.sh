@@ -36,6 +36,7 @@ swiftc -O \
   TranslateApp/Data/DataLayer.swift \
   TranslateApp/Data/StatisticsService.swift \
   TranslateApp/Data/MemoryService.swift \
+  TranslateApp/Data/MemoryMarkdown.swift \
   TranslateApp/Data/KeychainStore.swift \
   -lsqlite3 \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo -framework Security
