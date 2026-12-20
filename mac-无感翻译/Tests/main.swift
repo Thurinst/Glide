@@ -47,8 +47,10 @@ do {
     let invalid = BehaviorEvent(type: .queryWord, text: "   ")
     check(try events.write([invalid]) == 0, "invalid event filtered")
     _ = try events.write([
-        BehaviorEvent(type: .playOriginal, text: "test", formID: test.formID),
-        BehaviorEvent(type: .playTranslation, text: "测试", formID: test.formID),
+        // 朗读按喇叭点击计数（用户定版）：手动点击 trigger=manual 才计入，
+        // auto 单独记不冒充点击；此处模拟两次手动点击。
+        BehaviorEvent(type: .playOriginal, text: "test", formID: test.formID, trigger: "manual"),
+        BehaviorEvent(type: .playTranslation, text: "测试", formID: test.formID, trigger: "manual"),
         BehaviorEvent(type: .favorite, text: "test", formID: test.formID),
         BehaviorEvent(type: .queryWord, text: "testing", formID: testing.formID),
     ])
