@@ -37,6 +37,12 @@ swiftc -O \
 
 cp Info.plist "$APP/Contents/Info.plist"
 # App 图标：由 iconset 生成 icns 放进 Resources（Info.plist CFBundleIconFile=AppIcon）
+if [ ! -d AppIcon.iconset ] && [ -d IconB64 ]; then
+  mkdir -p AppIcon.iconset
+  for f in IconB64/*.b64; do
+    base64 -D -i "$f" -o "AppIcon.iconset/$(basename "$f" .b64)" 2>/dev/null || base64 -d "$f" > "AppIcon.iconset/$(basename "$f" .b64)"
+  done
+fi
 if [ -d AppIcon.iconset ]; then
   iconutil -c icns AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns" || true
 fi
