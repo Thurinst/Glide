@@ -36,12 +36,6 @@ enum StatisticsRange: String, CaseIterable {
     var displayName: String {
         switch self {
         case .today: return "今日"
-        case .last7Days:
-            return now.addingTimeInterval(-7 * 86400)
-        case .last30Days:
-            return now.addingTimeInterval(-30 * 86400)
-        case .last90Days:
-            return now.addingTimeInterval(-90 * 86400)
         case .week: return "本周"
         case .month: return "本月"
         case .last7Days: return "近7天"
