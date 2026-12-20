@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-无感翻译 — Windows 版 v2.0.0
+无感翻译 Wuglow — Windows 版 v2.0.0
 ============================
 Mac 版「无感翻译」的 Windows 移植：选中文字就翻译，免费机翻开箱即用，
 也可接自己的 AI / DeepL API。
@@ -27,8 +27,8 @@ Mac 版「无感翻译」的 Windows 移植：选中文字就翻译，免费机�
 
 打包成 .exe（在 Windows 上）：
     pip install pyinstaller
-    pyinstaller --onefile --windowed --name 无感翻译 wuganfanyi.py
-生成的 dist/无感翻译.exe 双击就能跑，不用再装 Python。
+    pyinstaller --onefile --windowed --name Wuglow wuganfanyi.py
+生成的 dist/Wuglow.exe（旧名 无感翻译.exe 亦可，数据文件不变） 双击就能跑，不用再装 Python。
 
 注意：关闭主窗口右上角 X 时，程序不会退出，只是隐藏到后台继续工作
 （快捷键和划词监听还开着），按 Ctrl+Alt+A 可以再叫出来；
@@ -61,8 +61,32 @@ from tkinter import filedialog
 # ---------------------------------------------------------------------------
 # 常量
 # ---------------------------------------------------------------------------
-APP_NAME = "无感翻译"
+APP_NAME = "无感翻译 Wuglow"
+BRAND = "Wuglow"  # 英文品牌名（原 Glide，2026-12-21 改名）
+# 更新检测：新仓库优先，旧仓库重定向兜底；产物名双名兼容
+UPDATE_REPOS = ["Thurinst/Wuglow", "Thurinst/Glide"]
+UPDATE_ASSET_PREFIXES = ("Wuglow-", "Glide-")
 VERSION = "2.0.0"
+
+
+def check_for_update():
+    """查 GitHub 最新 Release（Wuglow 优先、Glide 兜底），返回 (tag, asset_url) 或 None。"""
+    for repo in UPDATE_REPOS:
+        try:
+            req = urllib.request.Request(
+                "https://api.github.com/repos/%s/releases/latest" % repo,
+                headers={"User-Agent": "Wuglow-Windows/" + VERSION})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            tag = data.get("tag_name", "")
+            url = ""
+            for a in data.get("assets", []):
+                if a.get("name", "").startswith(UPDATE_ASSET_PREFIXES):
+                    url = a.get("browser_download_url", ""); break
+            return tag, url or data.get("html_url", "")
+        except Exception:
+            continue
+    return None
 
 # 全局快捷键（Windows 虚拟键码；改这里就能换键）
 # Ctrl+Alt+D：翻译当前选中文字；Ctrl+Alt+A：显示/隐藏主窗口；Ctrl+Alt+S：截图翻译
@@ -1255,12 +1279,13 @@ class MainApp:
         header.pack(fill="x", padx=16, pady=(14, 2))
         tk.Label(header, text="译", font=(FONT, 16, "bold"),
                  bg=COLOR_PRIMARY, fg="#ffffff", width=2, height=1).pack(side="left")
-        tk.Label(header, text="无感翻译", font=(FONT, 15, "bold"),
+        tk.Label(header, text="无感翻译 Wuglow", font=(FONT, 15, "bold"),
                  bg=COLOR_BG, fg=COLOR_TEXT).pack(side="left", padx=(10, 0))
         tk.Label(header, text="v" + VERSION, font=(FONT, 10),
                  bg=COLOR_BG, fg=COLOR_TEXT_3).pack(side="left", padx=(6, 0),
                                                     pady=(5, 0))
         _flat_button(header, "退出", self.quit_app).pack(side="right")
+        _flat_button(header, "检查更新", self._check_update).pack(side="right")
         _flat_button(header, "设置", self._open_settings).pack(
             side="right", padx=(0, 8))
 
@@ -2002,6 +2027,20 @@ class MainApp:
             self.popup.show_hint("没有识别到文字" + ("（%s）" % err if err else ""))
             return
         self._translate_and_popup(text)
+
+
+    def _check_update(self):
+        def work():
+            r = check_for_update()
+            def show():
+                if not r:
+                    messagebox.showinfo(APP_NAME, "检查更新失败，请稍后再试。")
+                elif r[0].lstrip("v") == VERSION:
+                    messagebox.showinfo(APP_NAME, "已是最新版本 v" + VERSION)
+                else:
+                    messagebox.showinfo(APP_NAME, "发现新版本 %s\n%s" % r)
+            self.root.after(0, show)
+        threading.Thread(target=work, daemon=True).start()
 
     # ----- 关闭 / 退出 -----
     def _on_close(self):

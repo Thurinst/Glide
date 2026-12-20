@@ -1,4 +1,4 @@
-# 无感翻译 — Windows 版
+# 无感翻译 Wuglow — Windows 版
 
 Mac 版「无感翻译」的 Windows 移植。选中文字就翻译，免费机翻开箱即用，也可接自己的 AI / DeepL API。
 
@@ -44,10 +44,10 @@ API Key 只存在本机（`wuganfanyi-settings.json`），只发给你填的那�
 
 ```powershell
 pip install pyinstaller
-pyinstaller --onefile --windowed --name 无感翻译 wuganfanyi.py
+pyinstaller --onefile --windowed --name Wuglow wuganfanyi.py
 ```
 
-生成的 `dist/无感翻译.exe` 双击就能跑。设置和历史文件会生成在 exe 所在目录。
+生成的 `dist/Wuglow.exe` 双击就能跑。设置和历史文件会生成在 exe 所在目录。
 
 ## 已知取舍
 
