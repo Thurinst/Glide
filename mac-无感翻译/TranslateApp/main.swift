@@ -70,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self else { return }
             switch action {
             case .selection: self.monitor.translateClipboardOrSelection()
-            case .input: self.openMainWindow()
+            case .input: self.toggleMainWindow()
             case .screenshot: ScreenshotOCR.shared.start(silent: false)
             case .silentOCR: ScreenshotOCR.shared.start(silent: true)
             }
@@ -199,6 +199,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func translateNow() { monitor.translateClipboardOrSelection() }
     @objc private func screenshotTranslate() { ScreenshotOCR.shared.start(silent: false) }
     @objc private func silentOCRTranslate() { ScreenshotOCR.shared.start(silent: true) }
+
+    /// ⌥A 切换：已显示则隐藏，未显示则唤起
+    private func toggleMainWindow() {
+        if let w = mainWC?.window, w.isVisible {
+            w.orderOut(nil)
+        } else {
+            openMainWindow()
+        }
+    }
 
     @objc private func openMainWindow() {
         if mainWC == nil { mainWC = MainWindowController() }

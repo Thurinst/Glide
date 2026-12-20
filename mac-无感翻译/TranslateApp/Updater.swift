@@ -155,16 +155,16 @@ final class AppUpdater: NSObject {
         req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
-            guard error == nil,
-                  let http = resp as? HTTPURLResponse, http.statusCode == 200,
-                  let data = data else {
-                self.finishChecking()
-                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
-                return
+            // 第二步失败时用 tag 本身的版本号兜底（tag 与 Mac 版本已统一），
+            // 不让备用通道因附件列表取不到就整体失败
+            let tagVersion = String(tag.dropFirst())
+            var newVersion = tagVersion
+            if error == nil, let http = resp as? HTTPURLResponse,
+               http.statusCode == 200, let data = data {
+                let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+                if let v = Self.macVersion(fromReleasePageHTML: html) { newVersion = v }
             }
-            // 片段很小，只做正则提取，不全量解析；找不到版本号就当备用通道失败
-            let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-            guard let newVersion = Self.macVersion(fromReleasePageHTML: html) else {
+            guard !newVersion.isEmpty else {
                 self.finishChecking()
                 if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
                 return

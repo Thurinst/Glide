@@ -36,6 +36,10 @@ swiftc -O \
   -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo -framework Security
 
 cp Info.plist "$APP/Contents/Info.plist"
+# App 图标：由 iconset 生成 icns 放进 Resources（Info.plist CFBundleIconFile=AppIcon）
+if [ -d AppIcon.iconset ]; then
+  iconutil -c icns AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns" || true
+fi
 echo "==> 完成：$APP"
 echo "首次运行：右键 -> 打开（绕过未签名提示），再去 系统设置 -> 隐私与安全性 -> 辅助功能 勾选本 App。"
 open "$APP" 2>/dev/null || true

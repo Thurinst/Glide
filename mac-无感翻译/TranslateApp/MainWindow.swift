@@ -423,9 +423,17 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     @objc private func doTranslate() {
         let text = inputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        let source = selectedSource()
-        let target = selectedTarget()
-        let resolvedSource = source == "auto" ? TranslationService.shared.detectLanguage(of: text) : source
+        var source = selectedSource()
+        var target = selectedTarget()
+        // 自动识别优先：检测语言与目标相同且用户未明确指定同语言润色时，翻转方向
+        let detected = TranslationService.shared.detectLanguage(of: text)
+        if detected == target, source != detected {
+            target = detected == "zh" ? "en" : "zh"
+            source = detected
+            sourcePopup.selectItem(at: detected == "zh" ? 1 : 2)
+            targetPopup.selectItem(at: target == "en" ? 1 : 0)
+        }
+        let resolvedSource = source == "auto" ? detected : source
         let isPolish = resolvedSource == target
 
         setTranslating(true)
