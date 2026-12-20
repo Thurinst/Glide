@@ -157,6 +157,7 @@ final class PopupWindow: NSPanel {
         // Esc 全局监听：弹窗不抢焦点，Esc 按键不会送到它这里；全局监听到 Esc 且弹窗可见时关窗
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.isVisible, event.keyCode == 53 else { return }
+            SpeechService.shared.stop() // Esc 停朗读并关弹窗（截图会话有自己的 Esc 监听，互不影响）
             self.orderOut(nil)
         }
     }
@@ -221,12 +222,12 @@ final class PopupWindow: NSPanel {
                                   accessibilityDescription: "固定窗口")
         pinButton.contentTintColor = pinned ? .controlAccentColor : nil
     }
-    @objc private func closePopup() { orderOut(nil) }
+    @objc private func closePopup() { SpeechService.shared.stop(); orderOut(nil) }
 
     /// 对外隐藏：右键出菜单、切换 App 等场景调用
     func hide() { orderOut(nil) }
 
-    override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+    override func cancelOperation(_ sender: Any?) { SpeechService.shared.stop(); orderOut(nil) }
 
     func show(original: String, near mouse: NSPoint) {
         currentTranslation = ""

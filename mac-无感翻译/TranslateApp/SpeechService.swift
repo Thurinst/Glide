@@ -1,8 +1,8 @@
 import AVFoundation
 
 /// 全局共享朗读器：整个 App 只用一个 AVSpeechSynthesizer。
-/// Phase 3：播放完成回调计数——didFinish 且与当前待计数 utterance 匹配才记录，
-/// 取消/被打断/重复回调不计数；预热静音不计数。
+/// 朗读统计按喇叭点击次数计（用户 2026-12-21 定）：手动点击即记录，
+/// 不论播放完成/打断；自动朗读与预热非点击不计。
 final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = SpeechService()
 
@@ -33,7 +33,7 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         return v
     }
 
-    /// 朗读并在实际播放成功后统计。kind 原文/译文独立，trigger manual/auto。
+    /// 朗读；trigger=manual（点喇叭）时点击即统计，auto 不计。kind 原文/译文独立。
     func speak(_ text: String, language: String,
                kind: PlaybackKind = .translation,
                trigger: String = "manual", entry: String = "unknown") {
@@ -47,10 +47,15 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         pending = PendingPlayback(utterance: utter, text: text,
                                   kind: kind, trigger: trigger, entry: entry)
         synthesizer.speak(utter)
+        // 点击计数：手动点喇叭即记一次（同一次点击只走这里一次，防重复）
+        if trigger == "manual" {
+            DataLayer.shared.recordPlaybackClick(
+                text: text, kind: kind, trigger: trigger, entry: entry)
+        }
     }
 
     func stop() {
-        // 先清待计数：被打断的播放 didCancel 回来时无匹配，不计数
+        // 清待播放状态（计数已在点击时完成，打断不影响已记次数）
         pending = nil
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
@@ -74,12 +79,9 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didFinish utterance: AVSpeechUtterance) {
-        guard var p = pending, p.utterance === utterance, !p.counted else { return }
-        p.counted = true
-        pending = nil
-        currentText = nil
-        DataLayer.shared.recordPlaybackSuccess(
-            text: p.text, kind: p.kind, trigger: p.trigger, entry: p.entry)
+        // 计数已在点击时完成，这里只清状态，不再记录（防重复计）
+        if pending?.utterance === utterance { pending = nil }
+        if currentText == utterance.speechString { currentText = nil }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,

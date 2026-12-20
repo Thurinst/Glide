@@ -415,8 +415,10 @@ do {
     _ = try stats.recordPlaybackSuccessSync(text: "hello", kind: .original, trigger: "manual", entry: "popup")
     _ = try stats.recordPlaybackSuccessSync(text: "你好", kind: .translation, trigger: "auto", entry: "selection")
     _ = try stats.recordPlaybackSuccessSync(text: "你好", kind: .translation, trigger: "manual", entry: "main_window")
+    // 点击计数口径（2026-12-21）：记录函数本身即一次点击，原文/译文分开累计
+    _ = try stats.recordPlaybackSuccessSync(text: "hello", kind: .original, trigger: "manual", entry: "popup")
     sum = stats.summary(range: .all)
-    check(sum.playOriginalCount == 1 && sum.playTranslationCount == 2,
+    check(sum.playOriginalCount == 2 && sum.playTranslationCount == 2,
           "stats playback original/translation separate")
     let trig = try sdb.query(
         "SELECT COUNT(*) AS c FROM behavior_events WHERE type='play_translation' AND trigger='auto';")

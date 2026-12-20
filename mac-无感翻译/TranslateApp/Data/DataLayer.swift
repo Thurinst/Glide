@@ -91,9 +91,9 @@ final class DataLayer {
             text: text, sourceLang: sourceLang, targetLang: targetLang, entry: entry)
     }
 
-    /// 朗读实际播放成功后记录，原文/译文独立。
-    func recordPlaybackSuccess(text: String, kind: PlaybackKind,
-                               trigger: String, entry: String) {
+    /// 朗读喇叭点击记录（2026-12-21 口径：点一次记一次，原文/译文独立）。
+    func recordPlaybackClick(text: String, kind: PlaybackKind,
+                             trigger: String, entry: String) {
         guard isReady else { return }
         statistics?.recordPlaybackSuccess(
             text: text, kind: kind, trigger: trigger, entry: entry)
