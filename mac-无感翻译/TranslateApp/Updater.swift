@@ -14,17 +14,18 @@ final class AppUpdater: NSObject {
 
     // MARK: 常量
 
-    private let repoLatestURL = URL(string: "https://api.github.com/repos/Thurinst/Glide/releases/latest")!
-    /// 网页备用通道：github.com/releases/latest（302 跳到最新 release 的 tag 页），不走 api.github.com，不占 API 额度
-    private let webLatestURL = URL(string: "https://github.com/Thurinst/Glide/releases/latest")!
+    /// 仓库已改名 Thurinst/Wuglow：更新地址以新名为准；旧名 Thurinst/Glide 保留为兜底
+    /// （GitHub 对改名仓库有重定向，旧版客户端靠重定向升级；新版主地址失败时也回退旧地址再试一次）。
+    private let repoSlugs = ["Thurinst/Wuglow", "Thurinst/Glide"]
     /// 手动下载的发布页（限流提示里「打开发布页」按钮用）
-    private let releasesPageURL = URL(string: "https://github.com/Thurinst/Glide/releases")!
+    private let releasesPageURL = URL(string: "https://github.com/Thurinst/Wuglow/releases")!
     private let dmgPrefixes = ["Wuglow-mac-", "Glide-mac-"] // 改名过渡期双名兼容
     private let dmgSuffix = ".dmg"
     private let appName = "无感翻译.app"
-    private let logPath = "/tmp/glide-update.log"
-    /// 从 release 网页 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容） 的正则（用 [.] 写字面点，避免反斜杠转义）
-    private static let dmgNameRegex = try? NSRegularExpression(pattern: "(?:Wuglow|Glide)-mac-([0-9]+[.][0-9]+[.][0-9]+)[.]dmg")
+    private let logPath = "/tmp/wuglow-update.log"
+    /// 从 release 网页 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容） 的正则（用 [.] 写字面点，避免反斜杠转义）；
+    /// 第 1 组为完整文件名（下载时原样用，旧 release 的 Glide-mac- 包也能下），第 2 组为版本号
+    private static let dmgNameRegex = try? NSRegularExpression(pattern: "((?:Wuglow|Glide)-mac-([0-9]+[.][0-9]+[.][0-9]+)[.]dmg)")
 
     // MARK: 状态
 
@@ -77,26 +78,46 @@ final class AppUpdater: NSObject {
         }
         guard !checking else { return }
         checking = true
-        var req = URLRequest(url: repoLatestURL)
+        checkViaAPI(silent: silent, slugIndex: 0)
+    }
+
+    /// API 通道：先查新仓库 Thurinst/Wuglow，失败（网络/解析/非 403 异常）时回退旧仓库
+    /// Thurinst/Glide（靠 GitHub 改名重定向）再试一次；403 限流两边同额度，直接走网页备用通道。
+    private func checkViaAPI(silent: Bool, slugIndex: Int) {
+        let slug = repoSlugs[slugIndex]
+        let hasLegacyFallback = slugIndex + 1 < repoSlugs.count
+        guard let url = URL(string: "https://api.github.com/repos/\(slug)/releases/latest") else {
+            checkViaWebPage(silent: silent, rateLimited: false)
+            return
+        }
+        var req = URLRequest(url: url)
         req.timeoutInterval = 15
         req.setValue("Wuglow-Updater", forHTTPHeaderField: "User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
+            // 新仓库地址失败时先回退旧仓库地址（改名重定向兜底），旧地址也失败才走网页备用通道
+            let fallbackOrWeb: () -> Void = {
+                if hasLegacyFallback {
+                    self.checkViaAPI(silent: silent, slugIndex: slugIndex + 1)
+                } else {
+                    self.checkViaWebPage(silent: silent, rateLimited: false)
+                }
+            }
             if error != nil {
-                // 网络失败：走网页备用通道（不占 API 额度）
-                self.checkViaWebPage(silent: silent, rateLimited: false)
+                fallbackOrWeb()
                 return
             }
             guard let http = resp as? HTTPURLResponse, let data = data else {
-                // 拿不到合法的 HTTP 响应：同样走网页备用通道
-                self.checkViaWebPage(silent: silent, rateLimited: false)
+                fallbackOrWeb()
                 return
             }
             guard http.statusCode == 200 else {
                 if http.statusCode == 403 {
                     // GitHub API 限流（未登录每小时限 60 次，共享 IP 容易撞上限）：走网页备用通道
                     self.checkViaWebPage(silent: silent, rateLimited: true)
+                } else if hasLegacyFallback {
+                    self.checkViaAPI(silent: silent, slugIndex: slugIndex + 1)
                 } else {
                     self.finishChecking()
                     if !silent { self.showAlert(title: "检查更新失败", message: "GitHub 返回异常（HTTP \(http.statusCode)），请稍后再试。") }
@@ -108,8 +129,7 @@ final class AppUpdater: NSObject {
                 self.finishChecking()
                 self.handleRelease(release, silent: silent)
             } catch {
-                // 解析失败：走网页备用通道
-                self.checkViaWebPage(silent: silent, rateLimited: false)
+                fallbackOrWeb()
             }
         }.resume()
     }
@@ -120,13 +140,19 @@ final class AppUpdater: NSObject {
     }
 
     /// 网页备用通道：不走 api.github.com，不占 API 额度，分两步——
-    /// 1) GET https://github.com/Thurinst/Glide/releases/latest（302 跳到最新 release 的 tag 页），从最终 URL 取 tag；
-    /// 2) GET https://github.com/Thurinst/Glide/releases/expanded_assets/{tag}（GitHub 自己加载附件列表用的接口），
+    /// 1) GET https://github.com/Thurinst/Wuglow/releases/latest（302 跳到最新 release 的 tag 页），从最终 URL 取 tag；
+    /// 2) GET https://github.com/Thurinst/Wuglow/releases/expanded_assets/{tag}（GitHub 自己加载附件列表用的接口），
     /// 从返回的附件列表片段里正则找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容） 取 Mac 版本号。
     /// 注意：release 页首屏 HTML 里不含附件文件名（附件列表是 AJAX 另取的），只对首屏做正则取不到版本号，
     /// 所以必须有第二步。两个都拿到且高于当前版本时弹确认框（无更新日志，只显示版本号）；
-    /// 拿不到就按限流/网络失败提示。
-    private func checkViaWebPage(silent: Bool, rateLimited: Bool) {
+    /// 新仓库地址失败时回退旧仓库 Thurinst/Glide（改名重定向兜底）再试一次，都拿不到才按限流/网络失败提示。
+    private func checkViaWebPage(silent: Bool, rateLimited: Bool, slugIndex: Int = 0) {
+        let slug = repoSlugs[slugIndex]
+        guard let webLatestURL = URL(string: "https://github.com/\(slug)/releases/latest") else {
+            finishChecking()
+            if !silent { showRateLimitAlert(rateLimited: rateLimited) }
+            return
+        }
         var req = URLRequest(url: webLatestURL)
         req.timeoutInterval = 15
         req.setValue("Wuglow-Updater", forHTTPHeaderField: "User-Agent")
@@ -136,19 +162,23 @@ final class AppUpdater: NSObject {
             guard error == nil,
                   let http = resp as? HTTPURLResponse, http.statusCode == 200,
                   let tag = resp?.url?.lastPathComponent, tag.hasPrefix("v") else {
-                self.finishChecking()
-                if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                if slugIndex + 1 < self.repoSlugs.count {
+                    self.checkViaWebPage(silent: silent, rateLimited: rateLimited, slugIndex: slugIndex + 1)
+                } else {
+                    self.finishChecking()
+                    if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
+                }
                 return
             }
-            // 第一步只要 tag（首屏 HTML 用不上）；第二步取附件列表片段拿版本号
-            self.fetchMacVersionFromExpandedAssets(tag: tag, silent: silent, rateLimited: rateLimited)
+            // 第一步只要 tag（首屏 HTML 用不上）；第二步取附件列表片段拿版本号（沿用本次成功的仓库地址）
+            self.fetchMacVersionFromExpandedAssets(tag: tag, slug: slug, silent: silent, rateLimited: rateLimited)
         }.resume()
     }
 
     /// 网页备用通道第二步：取 release 的附件列表片段，从里面正则找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容）；
     /// 拿到版本号且高于当前版本时弹确认框，否则按限流/网络失败提示。
-    private func fetchMacVersionFromExpandedAssets(tag: String, silent: Bool, rateLimited: Bool) {
-        guard let url = URL(string: "https://github.com/Thurinst/Glide/releases/expanded_assets/\(tag)") else {
+    private func fetchMacVersionFromExpandedAssets(tag: String, slug: String, silent: Bool, rateLimited: Bool) {
+        guard let url = URL(string: "https://github.com/\(slug)/releases/expanded_assets/\(tag)") else {
             self.finishChecking()
             if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
             return
@@ -162,10 +192,14 @@ final class AppUpdater: NSObject {
             // 不让备用通道因附件列表取不到就整体失败
             let tagVersion = String(tag.dropFirst())
             var newVersion = tagVersion
+            var dmgFileName = "Wuglow-mac-\(tagVersion).dmg"
             if error == nil, let http = resp as? HTTPURLResponse,
                http.statusCode == 200, let data = data {
                 let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
-                if let v = Self.macVersion(fromReleasePageHTML: html) { newVersion = v }
+                if let found = Self.macDMG(fromReleasePageHTML: html) {
+                    newVersion = found.version
+                    dmgFileName = found.fileName // 旧 release 可能是 Glide-mac- 旧名，原样下载
+                }
             }
             guard !newVersion.isEmpty else {
                 self.finishChecking()
@@ -178,7 +212,7 @@ final class AppUpdater: NSObject {
                 if !silent { self.showAlert(title: "已是最新版本", message: "当前版本 \(current) 已是最新，无需更新。") }
                 return
             }
-            guard let downloadURL = URL(string: "https://github.com/Thurinst/Glide/releases/download/\(tag)/Wuglow-mac-\(newVersion).dmg") else {
+            guard let downloadURL = URL(string: "https://github.com/\(slug)/releases/download/\(tag)/\(dmgFileName)") else {
                 self.finishChecking()
                 if !silent { self.showRateLimitAlert(rateLimited: rateLimited) }
                 return
@@ -190,14 +224,16 @@ final class AppUpdater: NSObject {
         }.resume()
     }
 
-    /// 从附件列表片段 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容），取 Mac 版本号；找不到返回 nil
-    private static func macVersion(fromReleasePageHTML html: String) -> String? {
+    /// 从附件列表片段 HTML 里找 Wuglow-mac-x.y.z.dmg（旧名 Glide-mac- 兼容），
+    /// 返回完整文件名与 Mac 版本号；找不到返回 nil
+    private static func macDMG(fromReleasePageHTML html: String) -> (fileName: String, version: String)? {
         guard let regex = dmgNameRegex,
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-              match.numberOfRanges > 1,
-              let vRange = Range(match.range(at: 1), in: html) else { return nil }
-        let v = String(html[vRange])
-        return v.isEmpty ? nil : v
+              match.numberOfRanges > 2,
+              let nameRange = Range(match.range(at: 1), in: html),
+              let vRange = Range(match.range(at: 2), in: html) else { return nil }
+        let version = String(html[vRange])
+        return version.isEmpty ? nil : (String(html[nameRange]), version)
     }
 
     /// 限流 / 备用通道失败提示：明确说明原因，并给「打开发布页」手动下载的出口
@@ -559,7 +595,7 @@ extension AppUpdater: URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Glide-mac-\(pendingVersion).dmg")
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("Wuglow-mac-\(pendingVersion).dmg")
         try? FileManager.default.removeItem(at: tmp)
         do {
             try FileManager.default.moveItem(at: location, to: tmp)
