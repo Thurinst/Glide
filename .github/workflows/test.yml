@@ -37,6 +37,8 @@ jobs:
             TranslateApp/Data/EventCollector.swift \
             TranslateApp/Data/DataLayer.swift \
             TranslateApp/Data/KeychainStore.swift \
+            TranslateApp/Data/StatisticsService.swift \
+            TranslateApp/StatisticsWindow.swift \
             -lsqlite3 \
             -framework AppKit -framework AVFoundation -framework Vision -framework ServiceManagement -framework ScreenCaptureKit -framework CoreVideo -framework Security
           echo BUILD_OK
