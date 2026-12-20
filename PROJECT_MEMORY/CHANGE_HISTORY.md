@@ -61,3 +61,18 @@
 - 修复：只写 Keychain 并回读验证；失败返回错误、UI 提示、保留原凭据，
   禁止明文回退（提交 e44da49）。新增 5 项测试，CI #10 共 63 PASS 双路构建通过。
 - 状态：Phase 2 代码级验收基本通过，真机验收待完成；Phase 3 不启动，2.3.0 不发布。
+
+## 2026-12-20（P0-2026-001 交互安全整改，未发布）
+
+- 故障：2.3.0 开发包连按 ⌥A 后用户失去 Mac 控制权，退出 App 才恢复。P0 阻断级，
+  Phase 3 其他开发暂停，2.3.0 禁止发布直至真机验收。
+- 根因（已证实）：Carbon 热键无防重复/长按过滤 + toggle 无防抖 +
+  activate(ignoringOtherApps:true) 反复强抢焦点；同类隐患：截图遮罩可叠加/残留
+  （小框点击不撤罩）、弹窗 makeKey 抢键盘、监听器生命周期不完整、网络无超时。
+- 修复：新增 InteractionSafety.swift（HotkeyGate/SingleFlightGate/
+  ToggleStateMachine/SessionDeadline 纯逻辑）；截图单会话互斥+30s 遮罩超时+
+  20s 识别超时+Esc 双路取消+紧急取消菜单；协作式激活；退出统一清理；请求超时。
+- 测试：Tests 新增 P0 段 21 项 check（含 100 次连触发模拟）；Linux 无 swiftc
+  未本地执行，等 CI 验证，不标记 PASS。报告 docs/P0_INCIDENT_2026-12-20.md，
+  永久规范 docs/DEVELOPMENT_RULES.md（16 原则/等级/发布门禁/防复发闭环）。
+- 状态：待真机专项验收，未经用户确认不宣布 P0 关闭、不发布。

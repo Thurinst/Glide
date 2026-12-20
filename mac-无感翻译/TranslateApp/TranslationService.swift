@@ -332,6 +332,7 @@ final class TranslationService: @unchecked Sendable {
         ], temperature: 0.2)
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.timeoutInterval = 20 // 网络超时上限，失败不阻塞交互（P0-2026-001）
         req.setValue("Bearer \(s.apiKey)", forHTTPHeaderField: "Authorization")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONEncoder().encode(body)
@@ -360,6 +361,7 @@ final class TranslationService: @unchecked Sendable {
         ]
         guard let url = comps.url else { throw TranslateError.badResponse }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 15
         req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         let (data, _) = try await URLSession.shared.data(for: req)
         // 返回是 JSON 数组：[[["译文","原文",...]],...]
@@ -401,6 +403,7 @@ final class TranslationService: @unchecked Sendable {
         comps.queryItems = items
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.timeoutInterval = 20
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.httpBody = comps.percentEncodedQuery?.data(using: .utf8)
         let (data, resp) = try await URLSession.shared.data(for: req)

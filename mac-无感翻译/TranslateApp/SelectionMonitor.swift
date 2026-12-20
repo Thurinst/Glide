@@ -13,12 +13,18 @@ final class SelectionMonitor {
     var isCopyingSelection: Bool { clipboardFallbackInFlight }
     private var mouseMonitor: Any?
     private var mouseDownMonitor: Any?
+    private var localDownMonitor: Any?
+    private var localUpMonitor: Any?
+    private var started = false
     private var mouseDownPoint: NSPoint = .zero
     private var lastText = ""
     private var lastDeliverTime: Date = .distantPast
     private var pendingFetch: DispatchWorkItem?
 
     func start() {
+        // 幂等：重复 start 不得重复注册监听器（P0-2026-001 资源生命周期）
+        guard !started else { return }
+        started = true
         // 记下每次鼠标按下的位置，用来判断松开时是不是一次拖拽选词；
         // 按下说明用户开始新的选择，取消上一次还没执行的读取，避免读到拖拽途中的中间选区
         mouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
@@ -31,23 +37,28 @@ final class SelectionMonitor {
             self?.handleMouseUp(event, allowClipboardFallback: true)
         }
         // 也监听本 App 内的按下/松开，方便在主窗口/设置里选词（本 App 内只读 AX，不模拟 Cmd+C）
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+        localDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             self?.mouseDownPoint = NSEvent.mouseLocation
             self?.pendingFetch?.cancel()
             self?.pendingFetch = nil
             return event
         }
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
+        localUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
             self?.handleMouseUp(event, allowClipboardFallback: false)
             return event
         }
     }
 
     func stop() {
+        started = false
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }
         if let m = mouseDownMonitor { NSEvent.removeMonitor(m) }
+        if let m = localDownMonitor { NSEvent.removeMonitor(m) }
+        if let m = localUpMonitor { NSEvent.removeMonitor(m) }
         mouseMonitor = nil
         mouseDownMonitor = nil
+        localDownMonitor = nil
+        localUpMonitor = nil
         pendingFetch?.cancel()
         pendingFetch = nil
     }

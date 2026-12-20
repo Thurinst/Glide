@@ -41,6 +41,8 @@ final class HotkeyManager {
     static let shared = HotkeyManager()
     var onAction: ((HotkeyAction) -> Void)?
     private var refs: [HotkeyAction: EventHotKeyRef] = [:]
+    /// P0-2026-001：防长按重复/连击堆积，同一动作 0.35s 内只接受一次
+    private var gate = HotkeyGate()
     private var handlerInstalled = false
 
     private static let signature = OSType(0x57475446) // 'WGTF'
@@ -91,7 +93,14 @@ final class HotkeyManager {
             if err == noErr {
                 let index = Int(hotKeyID.id) - 1
                 if HotkeyAction.allCases.indices.contains(index) {
-                    HotkeyManager.shared.onAction?(HotkeyAction.allCases[index])
+                    let action = HotkeyAction.allCases[index]
+                    // 闸门在主线程判定（Carbon 热键事件走主 RunLoop），
+                    // 被丢弃的触发不排队、不补发，避免 toggle/截图连环执行抢焦点
+                    if HotkeyManager.shared.gate.shouldAccept(
+                        action: action.rawValue,
+                        now: ProcessInfo.processInfo.systemUptime) {
+                        HotkeyManager.shared.onAction?(action)
+                    }
                 }
             }
             return noErr

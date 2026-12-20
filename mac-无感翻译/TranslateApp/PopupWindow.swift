@@ -252,8 +252,8 @@ final class PopupWindow: NSPanel {
         alphaValue = 0
         setFrame(NSRect(origin: origin, size: frame.size), display: true)
         orderFrontRegardless()
-        // 让弹窗成为 key 窗口（不激活 App），Esc 直接送到它这里走 cancelOperation 关窗，不依赖全局监听的授权时机
-        makeKey()
+        // 不 makeKey 抢键盘焦点（P0-2026-001）：nonactivatingPanel 只展示，
+        // Esc 由全局监听关窗，用户当前 App 的键盘输入不受影响
         animator().alphaValue = 1
     }
 

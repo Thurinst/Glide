@@ -11,6 +11,7 @@ swiftc -o /tmp/glide-datalayer-tests \
   TranslateApp/Data/DataLayer.swift \
   TranslateApp/Data/StatisticsService.swift \
   TranslateApp/Data/KeychainStore.swift \
+  TranslateApp/InteractionSafety.swift \
   Tests/main.swift \
   -lsqlite3 -framework Security
 /tmp/glide-datalayer-tests

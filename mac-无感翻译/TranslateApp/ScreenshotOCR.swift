@@ -6,6 +6,7 @@ import Vision
 /// 截图 OCR 选区遮罩：全屏半透明黑底，鼠标拖框选区，松开后截取该区域。
 private final class ScreenshotSelectionView: NSView {
     var onSelection: ((NSRect) -> Void)?
+    var onCancel: (() -> Void)?
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
 
@@ -28,10 +29,13 @@ private final class ScreenshotSelectionView: NSView {
         startPoint = nil
         currentPoint = nil
         needsDisplay = true
-        // 框太小当作误点，直接取消
-        guard rect.width >= 10, rect.height >= 10 else { return }
+        // 框太小当作误点：必须真正取消并撤掉遮罩，
+        // 旧实现直接 return 会让全屏遮罩残留挡住所有操作（P0-2026-001 同类风险）
+        guard rect.width >= 10, rect.height >= 10 else { onCancel?(); return }
         onSelection?(rect)
     }
+
+    override func rightMouseDown(with event: NSEvent) { onCancel?() }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.black.withAlphaComponent(0.35).setFill()
@@ -68,12 +72,23 @@ final class ScreenshotOCR {
 
     private var overlay: ScreenshotOverlayWindow?
     private var escMonitor: Any?
+    private var escGlobalMonitor: Any?
+    /// P0-2026-001：同一时间只允许一个截图会话，重复触发直接放弃，不叠加遮罩/监听器
+    private var sessionGate = SingleFlightGate()
+    private var sessionToken: Int?
+    private var timeoutWorkItem: DispatchWorkItem?
+    private var captureTask: Task<Void, Never>?
+    /// 遮罩最长存活时间：超时自动取消清理，绝不无限期挡住用户操作
+    private static let overlayTimeout: TimeInterval = 30
 
     func start(silent: Bool) {
+        // 已有截图会话（遮罩中/识别中）时重复触发一律放弃，不创建第二个遮罩
+        guard let token = sessionGate.acquire() else { return }
+        sessionToken = token
         // 选在鼠标所在的屏幕
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
-        guard let screen = screen else { return }
+        guard let screen = screen else { endSession(token: token); return }
 
         let win = ScreenshotOverlayWindow(contentRect: screen.frame,
                                           styleMask: [.borderless],
@@ -86,12 +101,24 @@ final class ScreenshotOCR {
 
         let view = ScreenshotSelectionView(frame: NSRect(origin: .zero, size: screen.frame.size))
         view.onSelection = { [weak self] rect in
-            self?.finishSelection(rect, on: screen, silent: silent)
+            self?.finishSelection(rect, on: screen, silent: silent, token: token)
         }
+        view.onCancel = { [weak self] in self?.cancel() }
         win.contentView = view
         overlay = win
-        NSApp.activate(ignoringOtherApps: true)
+        // 不用 ignoringOtherApps 强抢焦点：协作式激活即可，遮罩照常接收鼠标
+        NSApp.activate()
         win.makeKeyAndOrderFront(nil)
+        // 超时自动清理：用户离开/异常时遮罩最多挡 30 秒
+        let deadline = SessionDeadline(
+            startedAt: ProcessInfo.processInfo.systemUptime,
+            timeout: Self.overlayTimeout)
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, deadline.isExpired(now: ProcessInfo.processInfo.systemUptime) else { return }
+            self.cancel()
+        }
+        timeoutWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.overlayTimeout, execute: item)
         // Esc 取消：只在遮罩存活期间监听，结束后立即移除，避免一直吞掉 Esc
         escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Esc
@@ -100,36 +127,76 @@ final class ScreenshotOCR {
             }
             return event
         }
+        // 焦点被别的 App 拿走时本地监听收不到 Esc，全局监听兜底保证 Esc 永远能取消
+        escGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53 { self?.cancel() }
+        }
     }
 
     private func removeEscMonitor() {
         if let m = escMonitor { NSEvent.removeMonitor(m) }
         escMonitor = nil
+        if let m = escGlobalMonitor { NSEvent.removeMonitor(m) }
+        escGlobalMonitor = nil
     }
 
+    /// 紧急/常规取消：释放遮罩、监听器、超时器、进行中的截图识别任务与会话锁。
+    /// 任何状态下调用都安全（幂等），是恢复系统操作权的最后防线。
     func cancel() {
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+        captureTask?.cancel()
+        captureTask = nil
         removeEscMonitor()
         overlay?.orderOut(nil)
         overlay = nil
+        if let token = sessionToken { sessionGate.release(token: token) }
+        sessionGate.forceRelease()
+        sessionToken = nil
     }
 
-    private func finishSelection(_ rect: NSRect, on screen: NSScreen, silent: Bool) {
+    /// 会话正常结束（识别完成/失败）时释放锁；过期 token 不影响新会话
+    private func endSession(token: Int) {
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+        captureTask = nil
+        sessionGate.release(token: token)
+        if sessionToken == token { sessionToken = nil }
+    }
+
+    private func finishSelection(_ rect: NSRect, on screen: NSScreen, silent: Bool, token: Int) {
+        timeoutWorkItem?.cancel()
         removeEscMonitor()
         overlay?.orderOut(nil)
         overlay = nil
+        // 截图+识别总超时 20s：超时释放会话锁并提示，旧结果回来会被 token 校验丢弃
+        let ocrTimeout = DispatchWorkItem { [weak self] in
+            guard let self, self.sessionGate.isCurrent(token: token) else { return }
+            self.captureTask?.cancel()
+            self.endSession(token: token)
+            if !silent { self.onError?("识别超时，请重试") }
+        }
+        timeoutWorkItem = ocrTimeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: ocrTimeout)
         // 等遮罩完全消失再截图，避免把遮罩本身截进去
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
             guard let self = self else { return }
-            Task { [weak self] in
+            self.captureTask = Task { [weak self] in
                 guard let self = self else { return }
                 guard let image = await self.captureSelection(rect, on: screen) else {
-                    if !silent {
-                        await MainActor.run { self.onError?("截图失败，请重试") }
+                    await MainActor.run {
+                        guard self.sessionGate.isCurrent(token: token) else { return }
+                        self.endSession(token: token)
+                        if !silent { self.onError?("截图失败，请重试") }
                     }
                     return
                 }
+                if Task.isCancelled { return }
                 self.recognize(image: image) { [weak self] text in
                     guard let self = self else { return }
+                    // 已被取消/新会话接管时，旧结果不得再弹窗或释放新会话的锁
+                    guard self.sessionGate.isCurrent(token: token) else { return }
+                    self.endSession(token: token)
                     guard let text = text, !text.isEmpty else {
                         if !silent { self.onError?("没有识别到文字，请换个区域再试") }
                         return

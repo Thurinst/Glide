@@ -78,6 +78,7 @@ final class AppUpdater: NSObject {
         guard !checking else { return }
         checking = true
         var req = URLRequest(url: repoLatestURL)
+        req.timeoutInterval = 15
         req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
@@ -127,6 +128,7 @@ final class AppUpdater: NSObject {
     /// 拿不到就按限流/网络失败提示。
     private func checkViaWebPage(silent: Bool, rateLimited: Bool) {
         var req = URLRequest(url: webLatestURL)
+        req.timeoutInterval = 15
         req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
         // dataTask 默认跟随重定向；最终 URL 从 resp.url 取
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
@@ -152,6 +154,7 @@ final class AppUpdater: NSObject {
             return
         }
         var req = URLRequest(url: url)
+        req.timeoutInterval = 15
         req.setValue("Glide-Updater", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, error in
             guard let self = self else { return }
@@ -258,6 +261,8 @@ final class AppUpdater: NSObject {
         pendingVersion = version
         showProgressPanel(version: version)
         let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 600
         let session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
         downloadSession = session
         downloadTask = session.downloadTask(with: url)
@@ -313,7 +318,7 @@ final class AppUpdater: NSObject {
         progressBar = bar
         progressLabel = label
         panel.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
     }
 
     private func closeProgressPanel() {

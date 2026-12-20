@@ -478,5 +478,74 @@ do {
           "migration v2 stats writable after upgrade")
 } catch { check(false, "v1v2 migration threw: \(error)") }
 
+
+// MARK: P0-2026-001 交互安全（纯逻辑，模拟高频触发，不触碰真实系统交互）
+
+// HotkeyGate：连击/长按重复只接受第一次，间隔后恢复；不同动作互不影响
+do {
+    var gate = HotkeyGate(minimumInterval: 0.35)
+    check(gate.shouldAccept(action: "input", now: 100.0), "p0 gate first accept")
+    check(!gate.shouldAccept(action: "input", now: 100.05), "p0 gate rapid repeat dropped")
+    check(!gate.shouldAccept(action: "input", now: 100.2), "p0 gate long-press repeat dropped")
+    check(gate.shouldAccept(action: "screenshot", now: 100.1), "p0 gate other action unaffected")
+    check(gate.shouldAccept(action: "input", now: 100.4), "p0 gate accepts after interval")
+    // 100 次连触发（间隔 10ms，模拟长按系统重复）：只应接受约 3 次（0/0.35/0.7s 附近）
+    var g2 = HotkeyGate(minimumInterval: 0.35)
+    var accepted = 0
+    for i in 0..<100 {
+        if g2.shouldAccept(action: "input", now: Double(i) * 0.01) { accepted += 1 }
+    }
+    check(accepted <= 4, "p0 gate 100 rapid triggers bounded (accepted=\(accepted))")
+    check(g2.droppedCount == 100 - accepted, "p0 gate dropped counted")
+}
+
+// SingleFlightGate：单任务互斥、过期 token 不能释放新锁、紧急释放后旧 token 失效
+do {
+    var gate = SingleFlightGate()
+    let t1 = gate.acquire()
+    check(t1 != nil && gate.isBusy, "p0 singleflight acquire")
+    check(gate.acquire() == nil, "p0 singleflight second acquire rejected")
+    if let t1 { gate.release(token: t1) }
+    check(!gate.isBusy, "p0 singleflight release")
+    let t2 = gate.acquire()
+    if let t1 { gate.release(token: t1) } // 旧任务迟到释放
+    check(gate.isBusy, "p0 singleflight stale release ignored")
+    gate.forceRelease() // 紧急取消
+    check(!gate.isBusy, "p0 singleflight force release")
+    if let t2 { check(!gate.isCurrent(token: t2), "p0 singleflight old token invalid after force") }
+    check(gate.acquire() != nil, "p0 singleflight reacquire after emergency")
+}
+
+// ToggleStateMachine：防抖内连按忽略，间隔后按实际可见性切换，外部关闭后不卡死
+do {
+    var m = ToggleStateMachine(debounceInterval: 0.4)
+    check(m.decide(isVisible: false, now: 0) == .show, "p0 toggle show")
+    check(m.decide(isVisible: true, now: 0.05) == .ignore, "p0 toggle rapid ignore 1")
+    check(m.decide(isVisible: true, now: 0.2) == .ignore, "p0 toggle rapid ignore 2")
+    check(m.decide(isVisible: true, now: 0.5) == .hide, "p0 toggle hide after debounce")
+    // 用户点关闭按钮外部隐藏后，下一次 toggle 应 show 而不是误判 hide
+    check(m.decide(isVisible: false, now: 1.0) == .show, "p0 toggle syncs external close")
+    // 100 次连按 toggle（间隔 10ms）：实际切换次数有界
+    var m2 = ToggleStateMachine(debounceInterval: 0.4)
+    var visible = false
+    var transitions = 0
+    for i in 0..<100 {
+        switch m2.decide(isVisible: visible, now: Double(i) * 0.01) {
+        case .show: visible = true; transitions += 1
+        case .hide: visible = false; transitions += 1
+        case .ignore: break
+        }
+    }
+    check(transitions <= 4, "p0 toggle 100 rapid bounded (transitions=\(transitions))")
+}
+
+// SessionDeadline：超时判定边界
+do {
+    let d = SessionDeadline(startedAt: 100, timeout: 30)
+    check(!d.isExpired(now: 129.9), "p0 deadline not expired")
+    check(d.isExpired(now: 130), "p0 deadline expired at boundary")
+    check(d.isExpired(now: 1000), "p0 deadline expired later")
+}
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

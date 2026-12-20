@@ -11,6 +11,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWC: SettingsWindowController?
     private var mainWC: MainWindowController?
     private var translateTask: Task<Void, Never>?
+    /// P0-2026-001：⌥A toggle 防抖状态机，连按不循环抢焦点
+    private var toggleMachine = ToggleStateMachine()
+    private var rightDownGlobalMonitor: Any?
+    private var rightDownLocalMonitor: Any?
+    private var clipboardTimer: Timer?
 
     // 剪贴板监听防重：上次处理过的剪贴板内容、以及我们自己复制出去的译文不重复触发
     private var lastClipboardChangeCount = 0
@@ -51,11 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
 
         // 右键一出菜单就自动隐藏翻译弹窗和小「译」图标
-        NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] _ in
+        rightDownGlobalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] _ in
             self?.popup.hide()
             self?.popButton.hide()
         }
-        NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+        rightDownLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
             self?.popup.hide()
             self?.popButton.hide()
             return event
@@ -180,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         let permItem = NSMenuItem(title: "检查辅助功能权限…", action: #selector(checkPermission), keyEquivalent: "")
         let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let emergencyItem = NSMenuItem(title: "紧急取消（截图/弹窗/朗读）", action: #selector(emergencyCancel), keyEquivalent: "")
         let quitItem = NSMenuItem(title: "退出", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quitItem.target = NSApp
         menu.addItem(openItem)
@@ -191,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(permItem)
         menu.addItem(updateItem)
         menu.addItem(.separator())
+        menu.addItem(emergencyItem)
         menu.addItem(quitItem)
         for item in menu.items where item !== quitItem { item.target = self }
         statusItem.menu = menu
@@ -200,25 +207,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func screenshotTranslate() { ScreenshotOCR.shared.start(silent: false) }
     @objc private func silentOCRTranslate() { ScreenshotOCR.shared.start(silent: true) }
 
-    /// ⌥A 切换：已显示则隐藏，未显示则唤起
+    /// ⌥A 切换：已显示则隐藏，未显示则唤起。
+    /// P0-2026-001：经防抖状态机，0.4s 内连按/长按重复一律忽略，
+    /// 不再 show/hide/activate 循环争抢焦点导致用户失去电脑控制权。
     private func toggleMainWindow() {
-        if let w = mainWC?.window, w.isVisible {
-            w.orderOut(nil)
-        } else {
+        let visible = mainWC?.window?.isVisible ?? false
+        switch toggleMachine.decide(isVisible: visible,
+                                    now: ProcessInfo.processInfo.systemUptime) {
+        case .hide:
+            mainWC?.window?.orderOut(nil)
+        case .show:
             openMainWindow()
+        case .ignore:
+            break
         }
+    }
+
+    /// 紧急取消：任何状态下恢复系统操作权——撤截图遮罩、关弹窗、停朗读、取消翻译任务
+    @objc private func emergencyCancel() {
+        ScreenshotOCR.shared.cancel()
+        popup.hide()
+        popButton.hide()
+        SpeechService.shared.stop()
+        translateTask?.cancel()
+        translateTask = nil
+    }
+
+    /// 退出前清理全部全局资源：热键、监听器、定时器、截图会话、朗读、翻译任务
+    func applicationWillTerminate(_ notification: Notification) {
+        emergencyCancel()
+        HotkeyManager.shared.stop()
+        monitor.stop()
+        if let m = rightDownGlobalMonitor { NSEvent.removeMonitor(m) }
+        if let m = rightDownLocalMonitor { NSEvent.removeMonitor(m) }
+        rightDownGlobalMonitor = nil
+        rightDownLocalMonitor = nil
+        clipboardTimer?.invalidate()
+        clipboardTimer = nil
     }
 
     @objc private func openMainWindow() {
         if mainWC == nil { mainWC = MainWindowController() }
         mainWC?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate() // 协作式激活，不强抢其他 App 焦点（P0-2026-001）
     }
 
     @objc private func openSettings() {
         if settingsWC == nil { settingsWC = SettingsWindowController() }
         settingsWC?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     @objc private func checkPermission() {
@@ -308,7 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startClipboardWatcher() {
         lastClipboardChangeCount = NSPasteboard.general.changeCount
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        clipboardTimer?.invalidate()
+        clipboardTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             self?.checkClipboard()
         }
     }

@@ -81,6 +81,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     }
 
     deinit {
+        task?.cancel()
         autoTranslateTimer?.invalidate()
         reverseTranslateTimer?.invalidate()
         NotificationCenter.default.removeObserver(self)
@@ -388,7 +389,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     @objc private func openStatistics() {
         if statisticsWC == nil { statisticsWC = StatisticsWindowController() }
         statisticsWC?.showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
     }
 
     // MARK: 语言
@@ -567,7 +568,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     /// 供 AppDelegate 调用：从外部打开主窗口并填入待翻译文本
     func openWithText(_ text: String) {
         showWindow(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
         setInputTextProgrammatically(text)
         doTranslate()
     }

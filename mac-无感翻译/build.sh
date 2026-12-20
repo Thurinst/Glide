@@ -21,6 +21,7 @@ swiftc -O \
   TranslateApp/SettingsView.swift \
   TranslateApp/HistoryStore.swift \
   TranslateApp/HotkeyManager.swift \
+  TranslateApp/InteractionSafety.swift \
   TranslateApp/PopButton.swift \
   TranslateApp/ScreenshotOCR.swift \
   TranslateApp/DesignSystem.swift \
