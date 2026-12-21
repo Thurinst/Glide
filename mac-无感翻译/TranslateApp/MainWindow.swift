@@ -443,9 +443,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
     // MARK: 翻译
 
-    @objc private func doTranslate() { doTranslate(trigger: "manual") }
+    @objc private func doTranslate() { doTranslateWithTrigger("manual") }
 
-    private func doTranslate(trigger: String) {
+    private func doTranslateWithTrigger(_ trigger: String) {
         let text = inputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let preferredSource = selectedSource()
@@ -517,9 +517,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     }
 
     /// 反向翻译：用户在译文框里输入文字，翻回原文框（源语言方向）
-    @objc private func doReverseTranslate() { doReverseTranslate(trigger: "auto") }
+    @objc private func doReverseTranslate() { doReverseTranslateWithTrigger("auto") }
 
-    private func doReverseTranslate(trigger: String) {
+    private func doReverseTranslateWithTrigger(_ trigger: String) {
         let text = outputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         // 反向翻译同样避免同语言：目标与译文识别语言相同则翻转
@@ -668,7 +668,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private func scheduleAutoTranslate() {
         autoTranslateTimer?.invalidate()
         autoTranslateTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-            self?.doTranslate(trigger: "auto")
+            self?.doTranslateWithTrigger("auto")
         }
     }
 
