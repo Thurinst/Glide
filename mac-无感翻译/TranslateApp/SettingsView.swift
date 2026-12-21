@@ -67,6 +67,11 @@ final class SettingsWindowController: NSWindowController {
     private let recordHistoryCheck = NSButton(checkboxWithTitle: "记录划词历史：每次划词翻译都保存到历史记录", target: nil, action: nil)
     private let clipboardWatchCheck = NSButton(checkboxWithTitle: "复制翻译：监听普通复制并自动翻译（默认关；开启后复制的文本会发送给当前翻译引擎）", target: nil, action: nil)
     private let autoSpeakCheck = NSButton(checkboxWithTitle: "翻译完成后自动朗读译文", target: nil, action: nil)
+    // 朗读音色：中英文分开选，第一项「系统默认」（identifier=nil），其余与 popup 顺序一一对应
+    private let chineseVoicePopup = NSPopUpButton()
+    private let englishVoicePopup = NSPopUpButton()
+    private var chineseVoiceIDs: [String?] = [nil]
+    private var englishVoiceIDs: [String?] = [nil]
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
     private let clipboardCheck = NSButton(checkboxWithTitle: "辅助功能读不到时，用 Cmd+C 兜底（推荐开）", target: nil, action: nil)
 
@@ -85,7 +90,7 @@ final class SettingsWindowController: NSWindowController {
     private var hotkeyButtons: [HotkeyRecordButton] = []
 
     convenience init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 620),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = "无感翻译 — 设置"
         win.center()
@@ -177,6 +182,35 @@ final class SettingsWindowController: NSWindowController {
             r.alignment = .centerY
             return r
         }
+        // 音色下拉：系统默认 + 系统已安装的中/英文语音（高品质在前）
+        func fillVoicePopup(_ popup: NSPopUpButton, prefix: String) -> [String?] {
+            popup.removeAllItems()
+            popup.addItem(withTitle: "系统默认")
+            var ids: [String?] = [nil]
+            for voice in SpeechService.availableVoices(languagePrefix: prefix) {
+                popup.addItem(withTitle: SpeechService.voiceDisplayName(voice))
+                ids.append(voice.identifier)
+            }
+            popup.target = self
+            popup.action = #selector(saveAll)
+            popup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+            return ids
+        }
+        chineseVoiceIDs = fillVoicePopup(chineseVoicePopup, prefix: "zh")
+        englishVoiceIDs = fillVoicePopup(englishVoicePopup, prefix: "en")
+        let chinesePreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewChineseVoice))
+        chinesePreviewBtn.bezelStyle = .rounded
+        let englishPreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewEnglishVoice))
+        englishPreviewBtn.bezelStyle = .rounded
+        func voiceRow(_ title: String, _ popup: NSPopUpButton, _ preview: NSButton) -> NSView {
+            let label = NSTextField(labelWithString: title)
+            label.font = .systemFont(ofSize: 13)
+            let r = NSStackView(views: [label, popup, preview])
+            r.orientation = .horizontal
+            r.spacing = 8
+            r.alignment = .centerY
+            return r
+        }
         let generalTab = tabView(label: "通用", views: [
             sectionHeader("启动与行为"),
             launchCheck,
@@ -191,6 +225,9 @@ final class SettingsWindowController: NSWindowController {
             recordHistoryCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,
+            voiceRow("中文朗读音色：", chineseVoicePopup, chinesePreviewBtn),
+            voiceRow("英文朗读音色：", englishVoicePopup, englishPreviewBtn),
+            hint("音色来自 macOS 已安装的系统语音；想要更多/更好听的音色，在 系统设置 → 辅助功能 → 朗读内容 里下载后回到这里选。选「系统默认」则跟随系统语音设置。"),
             showOriginalCheck,
             clipboardCheck,
             hint("划词翻译需要系统权限：系统设置 → 隐私与安全性 → 系统与应用保护覆盖，添加「无感翻译」并设为「始终允许」。"),
@@ -328,6 +365,9 @@ final class SettingsWindowController: NSWindowController {
         autoSpeakCheck.state = s.autoSpeak ? .on : .off
         showOriginalCheck.state = s.showOriginal ? .on : .off
         clipboardCheck.state = (UserDefaults.standard.object(forKey: "clipboardFallback") as? Bool ?? true) ? .on : .off
+        // 所选音色已卸载时下拉回落「系统默认」显示（偏好值保留，朗读时自动回退）
+        chineseVoicePopup.selectItem(at: chineseVoiceIDs.firstIndex(of: s.chineseVoiceID) ?? 0)
+        englishVoicePopup.selectItem(at: englishVoiceIDs.firstIndex(of: s.englishVoiceID) ?? 0)
         googleCheck.state = s.isEngineEnabled(.googleFree) ? .on : .off
         deepLCheck.state = s.isEngineEnabled(.deepL) ? .on : .off
         aiCheck.state = s.isEngineEnabled(.openAI) ? .on : .off
@@ -352,6 +392,18 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func checkForUpdates() { AppUpdater.shared.checkForUpdates() }
+
+    @objc private func previewChineseVoice() {
+        saveAll()
+        SpeechService.shared.previewVoice(identifier: TranslateSettings.shared.chineseVoiceID,
+                                          language: "zh-CN")
+    }
+
+    @objc private func previewEnglishVoice() {
+        saveAll()
+        SpeechService.shared.previewVoice(identifier: TranslateSettings.shared.englishVoiceID,
+                                          language: "en-US")
+    }
 
     @objc private func saveAll() {
         let s = TranslateSettings.shared
@@ -388,6 +440,10 @@ final class SettingsWindowController: NSWindowController {
         s.recordSelectionHistory = recordHistoryCheck.state == .on
         s.clipboardWatch = clipboardWatchCheck.state == .on
         s.autoSpeak = autoSpeakCheck.state == .on
+        let zhIdx = chineseVoicePopup.indexOfSelectedItem
+        if chineseVoiceIDs.indices.contains(zhIdx) { s.chineseVoiceID = chineseVoiceIDs[zhIdx] }
+        let enIdx = englishVoicePopup.indexOfSelectedItem
+        if englishVoiceIDs.indices.contains(enIdx) { s.englishVoiceID = englishVoiceIDs[enIdx] }
         s.showOriginal = showOriginalCheck.state == .on
         s.setEngineEnabled(googleCheck.state == .on, for: .googleFree)
         s.setEngineEnabled(deepLCheck.state == .on, for: .deepL)

@@ -28,11 +28,64 @@ final class SpeechService: NSObject, AVSpeechSynthesizerDelegate {
         synthesizer.delegate = self
     }
 
+    /// 可选音色列表：按语言前缀（zh/en）过滤系统已安装语音，
+    /// 高品质（premium/enhanced）在前，同品质按名称排序。设置页下拉用。
+    static func availableVoices(languagePrefix: String) -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(languagePrefix) }
+            .sorted {
+                if $0.quality.rawValue != $1.quality.rawValue {
+                    return $0.quality.rawValue > $1.quality.rawValue
+                }
+                return $0.name.localizedCompare($1.name) == .orderedAscending
+            }
+    }
+
+    /// 音色下拉显示名：名称（语言代码 · 品质），如「婷婷（zh-CN · 增强）」
+    static func voiceDisplayName(_ voice: AVSpeechSynthesisVoice) -> String {
+        let quality: String
+        switch voice.quality {
+        case .premium: quality = " · 优质"
+        case .enhanced: quality = " · 增强"
+        default: quality = ""
+        }
+        return "\(voice.name)（\(voice.language)\(quality)）"
+    }
+
     private func voice(for language: String) -> AVSpeechSynthesisVoice? {
-        if let cached = voiceCache[language] { return cached }
-        guard let v = AVSpeechSynthesisVoice(language: language) else { return nil }
-        voiceCache[language] = v
-        return v
+        // 用户在设置里选的音色优先（中英文分开）；音色被卸载/语言不匹配时回退系统默认
+        let preferredID = language.hasPrefix("zh")
+            ? TranslateSettings.shared.chineseVoiceID
+            : TranslateSettings.shared.englishVoiceID
+        let cacheKey = language + "|" + (preferredID ?? "")
+        if let cached = voiceCache[cacheKey] { return cached }
+        var resolved: AVSpeechSynthesisVoice?
+        if let id = preferredID,
+           let v = AVSpeechSynthesisVoice(identifier: id),
+           v.language.hasPrefix(language.hasPrefix("zh") ? "zh" : "en") {
+            resolved = v
+        } else {
+            resolved = AVSpeechSynthesisVoice(language: language)
+        }
+        if let v = resolved { voiceCache[cacheKey] = v }
+        return resolved
+    }
+
+    /// 设置页试听：用指定音色（nil=系统默认）读一句样例，不记任何统计
+    func previewVoice(identifier: String?, language: String) {
+        stop()
+        let sample = language.hasPrefix("zh")
+            ? "你好，这是中文朗读的音色试听。"
+            : "Hello, this is a preview of the English voice."
+        let utter = AVSpeechUtterance(string: sample)
+        if let id = identifier, let v = AVSpeechSynthesisVoice(identifier: id) {
+            utter.voice = v
+        } else {
+            utter.voice = AVSpeechSynthesisVoice(language: language)
+        }
+        utter.rate = 0.5
+        currentText = sample // 防同文本喇叭误判；不设 pending，不计数
+        synthesizer.speak(utter)
     }
 
     /// 朗读；trigger=manual（点喇叭）时点击即统计，auto 不计。kind 原文/译文独立。

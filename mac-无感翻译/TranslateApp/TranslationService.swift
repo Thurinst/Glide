@@ -136,6 +136,18 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "autoSpeak") as? Bool ?? false }
         set { d.set(newValue, forKey: "autoSpeak") }
     }
+    /// 朗读音色（AVSpeechSynthesisVoice identifier），中英文分开选；
+    /// nil/空 = 系统默认。所选音色被卸载时朗读自动回退系统默认，不报错。
+    var chineseVoiceID: String? {
+        get { let v = d.string(forKey: "speechVoice_zh"); return (v?.isEmpty == false) ? v : nil }
+        set { if let v = newValue, !v.isEmpty { d.set(v, forKey: "speechVoice_zh") }
+              else { d.removeObject(forKey: "speechVoice_zh") } }
+    }
+    var englishVoiceID: String? {
+        get { let v = d.string(forKey: "speechVoice_en"); return (v?.isEmpty == false) ? v : nil }
+        set { if let v = newValue, !v.isEmpty { d.set(v, forKey: "speechVoice_en") }
+              else { d.removeObject(forKey: "speechVoice_en") } }
+    }
     /// 剪贴板监听：复制文字后自动翻译出悬浮窗。
     /// 隐私默认关：新安装/未保存过一律 false；已有安装由
     /// ClipboardPrivacyMigration 一次性关闭，用户主动开启后才监听。
