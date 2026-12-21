@@ -72,6 +72,10 @@ final class SettingsWindowController: NSWindowController {
     private let englishVoicePopup = NSPopUpButton()
     private var chineseVoiceIDs: [String?] = [nil]
     private var englishVoiceIDs: [String?] = [nil]
+    // 朗读引擎：系统语音 / DeepSeek 官方 TTS（stella 女声 / tide 男声）
+    private let speechEnginePopup = NSPopUpButton()
+    private let deepSeekVoicePopup = NSPopUpButton()
+    private let deepSeekKeyField = NSSecureTextField(string: "")
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
     private let clipboardCheck = NSButton(checkboxWithTitle: "辅助功能读不到时，用 Cmd+C 兜底（推荐开）", target: nil, action: nil)
 
@@ -90,7 +94,7 @@ final class SettingsWindowController: NSWindowController {
     private var hotkeyButtons: [HotkeyRecordButton] = []
 
     convenience init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 620),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 720),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
         win.title = "无感翻译 — 设置"
         win.center()
@@ -202,6 +206,17 @@ final class SettingsWindowController: NSWindowController {
         chinesePreviewBtn.bezelStyle = .rounded
         let englishPreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewEnglishVoice))
         englishPreviewBtn.bezelStyle = .rounded
+        speechEnginePopup.addItems(withTitles: ["系统语音（离线免费）", "DeepSeek 语音（联网收费）"])
+        speechEnginePopup.target = self
+        speechEnginePopup.action = #selector(saveAll)
+        speechEnginePopup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        deepSeekVoicePopup.addItems(withTitles: ["stella（女声）", "tide（男声）"])
+        deepSeekVoicePopup.target = self
+        deepSeekVoicePopup.action = #selector(saveAll)
+        deepSeekVoicePopup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        let deepSeekPreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewDeepSeekVoice))
+        deepSeekPreviewBtn.bezelStyle = .rounded
+        deepSeekKeyField.widthAnchor.constraint(equalToConstant: 300).isActive = true
         func voiceRow(_ title: String, _ popup: NSPopUpButton, _ preview: NSButton) -> NSView {
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 13)
@@ -225,9 +240,13 @@ final class SettingsWindowController: NSWindowController {
             recordHistoryCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,
+            voiceRow("朗读引擎：", speechEnginePopup, NSView()),
             voiceRow("中文朗读音色：", chineseVoicePopup, chinesePreviewBtn),
             voiceRow("英文朗读音色：", englishVoicePopup, englishPreviewBtn),
-            hint("音色来自 macOS 已安装的系统语音；想要更多/更好听的音色，在 系统设置 → 辅助功能 → 朗读内容 里下载后回到这里选。选「系统默认」则跟随系统语音设置。"),
+            hint("系统音色来自 macOS 已安装的系统语音；想要更多/更好听的音色，在 系统设置 → 辅助功能 → 朗读内容 里下载后回到这里选。选「系统默认」则跟随系统语音设置。"),
+            voiceRow("DeepSeek 音色：", deepSeekVoicePopup, deepSeekPreviewBtn),
+            row("DeepSeek Key：", deepSeekKeyField),
+            hint("DeepSeek 语音为官方 TTS（stella 女声 / tide 男声，中英文共用），联网按字符收费，朗读文本会发送给 DeepSeek。Key 可留空：AI 接口本身是 DeepSeek 时自动复用 AI Key；单独填写则优先用这里的（存 Keychain）。无 Key 或请求失败时自动回退系统语音。"),
             showOriginalCheck,
             clipboardCheck,
             hint("划词翻译需要系统权限：系统设置 → 隐私与安全性 → 系统与应用保护覆盖，添加「无感翻译」并设为「始终允许」。"),
@@ -368,6 +387,9 @@ final class SettingsWindowController: NSWindowController {
         // 所选音色已卸载时下拉回落「系统默认」显示（偏好值保留，朗读时自动回退）
         chineseVoicePopup.selectItem(at: chineseVoiceIDs.firstIndex(of: s.chineseVoiceID) ?? 0)
         englishVoicePopup.selectItem(at: englishVoiceIDs.firstIndex(of: s.englishVoiceID) ?? 0)
+        speechEnginePopup.selectItem(at: s.speechEngine == "deepseek" ? 1 : 0)
+        deepSeekVoicePopup.selectItem(at: s.deepSeekVoice == "tide" ? 1 : 0)
+        deepSeekKeyField.stringValue = s.deepSeekTTSKey
         googleCheck.state = s.isEngineEnabled(.googleFree) ? .on : .off
         deepLCheck.state = s.isEngineEnabled(.deepL) ? .on : .off
         aiCheck.state = s.isEngineEnabled(.openAI) ? .on : .off
@@ -380,6 +402,11 @@ final class SettingsWindowController: NSWindowController {
         apiKeyField.isEnabled = aiCheck.state == .on
         modelField.isEnabled = aiCheck.state == .on
         deepLKeyField.isEnabled = deepLCheck.state == .on
+        let useDeepSeek = speechEnginePopup.indexOfSelectedItem == 1
+        chineseVoicePopup.isEnabled = !useDeepSeek
+        englishVoicePopup.isEnabled = !useDeepSeek
+        deepSeekVoicePopup.isEnabled = useDeepSeek
+        deepSeekKeyField.isEnabled = useDeepSeek
     }
 
     @objc private func engineChanged() { updateFieldVisibility(); saveAll() }
@@ -405,6 +432,11 @@ final class SettingsWindowController: NSWindowController {
                                           language: "en-US")
     }
 
+    @objc private func previewDeepSeekVoice() {
+        saveAll()
+        SpeechService.shared.previewDeepSeekVoice(TranslateSettings.shared.deepSeekVoice)
+    }
+
     @objc private func saveAll() {
         let s = TranslateSettings.shared
         s.engine = TranslateEngine.allCases[enginePopup.indexOfSelectedItem]
@@ -412,11 +444,13 @@ final class SettingsWindowController: NSWindowController {
         let apiKeyResult = s.saveAPIKey(apiKeyField.stringValue.trimmingCharacters(in: .whitespaces))
         s.model = modelField.stringValue.trimmingCharacters(in: .whitespaces)
         let deepLKeyResult = s.saveDeepLKey(deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces))
-        let results = [apiKeyResult, deepLKeyResult]
+        let deepSeekKeyResult = s.saveDeepSeekTTSKey(deepSeekKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        let results = [apiKeyResult, deepLKeyResult, deepSeekKeyResult]
         if results.contains(where: { $0 != .success }) {
             // 保存失败：不落明文，恢复输入框并按失败类型如实提示
             apiKeyField.stringValue = s.apiKey
             deepLKeyField.stringValue = s.deepLKey
+            deepSeekKeyField.stringValue = s.deepSeekTTSKey
             let alert = NSAlert()
             alert.messageText = "API Key 保存失败"
             if results.contains(.readbackMismatchRollbackFailed) {
@@ -444,6 +478,8 @@ final class SettingsWindowController: NSWindowController {
         if chineseVoiceIDs.indices.contains(zhIdx) { s.chineseVoiceID = chineseVoiceIDs[zhIdx] }
         let enIdx = englishVoicePopup.indexOfSelectedItem
         if englishVoiceIDs.indices.contains(enIdx) { s.englishVoiceID = englishVoiceIDs[enIdx] }
+        s.speechEngine = speechEnginePopup.indexOfSelectedItem == 1 ? "deepseek" : "system"
+        s.deepSeekVoice = deepSeekVoicePopup.indexOfSelectedItem == 1 ? "tide" : "stella"
         s.showOriginal = showOriginalCheck.state == .on
         s.setEngineEnabled(googleCheck.state == .on, for: .googleFree)
         s.setEngineEnabled(deepLCheck.state == .on, for: .deepL)

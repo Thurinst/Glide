@@ -148,6 +148,32 @@ final class TranslateSettings: @unchecked Sendable {
         set { if let v = newValue, !v.isEmpty { d.set(v, forKey: "speechVoice_en") }
               else { d.removeObject(forKey: "speechVoice_en") } }
     }
+    /// 朗读引擎：system=macOS 系统语音（默认，离线免费）；
+    /// deepseek=DeepSeek 官方 TTS（联网、按字符收费，文本发往 DeepSeek 服务器）。
+    var speechEngine: String {
+        get { d.string(forKey: "speechEngine") == "deepseek" ? "deepseek" : "system" }
+        set { d.set(newValue == "deepseek" ? "deepseek" : "system", forKey: "speechEngine") }
+    }
+    /// DeepSeek TTS 音色：stella=女声（默认）/ tide=男声，中英文共用同一音色。
+    var deepSeekVoice: String {
+        get { d.string(forKey: "deepSeekVoice") == "tide" ? "tide" : "stella" }
+        set { d.set(newValue == "tide" ? "tide" : "stella", forKey: "deepSeekVoice") }
+    }
+    /// DeepSeek TTS 专用 Key（Keychain）。只读；写入走 saveDeepSeekTTSKey。
+    var deepSeekTTSKey: String { secret(account: "deepSeekTTSKey", legacyKey: "deepSeekTTSKey") }
+    @discardableResult
+    func saveDeepSeekTTSKey(_ value: String) -> SecretMigration.SaveResult {
+        saveSecret(account: "deepSeekTTSKey", legacyKey: "deepSeekTTSKey", value: value)
+    }
+    /// TTS 实际使用的 Key：单独填了专用 Key 优先用它；没填且 AI 接口
+    /// 本身就是 DeepSeek（apiBaseURL 含 deepseek.com）时复用 AI Key；
+    /// 否则为空，朗读自动回退系统语音。
+    var resolvedDeepSeekTTSKey: String {
+        let dedicated = deepSeekTTSKey
+        if !dedicated.isEmpty { return dedicated }
+        if apiBaseURL.lowercased().contains("deepseek.com") { return apiKey }
+        return ""
+    }
     /// 剪贴板监听：复制文字后自动翻译出悬浮窗。
     /// 隐私默认关：新安装/未保存过一律 false；已有安装由
     /// ClipboardPrivacyMigration 一次性关闭，用户主动开启后才监听。
