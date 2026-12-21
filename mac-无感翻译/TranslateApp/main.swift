@@ -365,7 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if TranslateSettings.shared.recordSelectionHistory {
                             HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName, sourceLang: detected, targetLang: normalizedTarget)
                         }
-                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: translated, engine: primary.engine.displayName, sourceApp: sourceApp)
+                        DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: translated, engine: primary.engine.displayName, sourceApp: sourceApp, trigger: entry == "copy_auto" ? "auto" : "manual")
                     }
                     if TranslateSettings.shared.autoSpeak { self.speak(text: translated, target: target, entry: entry) }
                 case .failure(let error):
@@ -379,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// （或名单状态不明），不写 history.json、不写记忆事件。
     /// 已发送的请求与弹窗无法撤回，此为第二道防线。
     private func canPersist(entry: String, sourceApp: String) -> Bool {
-        guard entry == "copy" else { return true }
+        guard entry == "copy" || entry == "copy_auto" || entry == "copy_manual" else { return true }
         return ClipboardGate.allows(frontApp: sourceApp,
                                     excludedApps: DataLayer.shared.excludedAppsSnapshot,
                                     ownBundleID: Bundle.main.bundleIdentifier)
@@ -424,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 自己复制出去的译文、以及刚处理过的同一段文字不再重复触发
         guard trimmed != lastClipboardHandled, trimmed != lastTranslatedResult else { return }
         lastClipboardHandled = trimmed
-        translateText(trimmed, at: NSEvent.mouseLocation, entry: "copy",
+        translateText(trimmed, at: NSEvent.mouseLocation, entry: "copy_auto",
                       sourceAppOverride: frontApp)
     }
 }

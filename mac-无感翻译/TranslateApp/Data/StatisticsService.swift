@@ -111,6 +111,16 @@ final class StatisticsService {
     /// 完整文本仍在历史/记忆面板可查，统计页只作概览。
     static let playedWordTextLimit = 60
 
+    /// 主窗口自动/手动同文本去重窗（秒）。
+    static let mainWindowDedupWindow: TimeInterval = 10
+    /// 自动记录延迟确认窗（秒）：输入继续变化则中间态不入账。
+    static let autoRecordConfirmDelay: TimeInterval = 2.5
+
+    /// 一自动一手动才算同一次输入的重复计数。
+    static func isAutoManualPair(_ a: String, _ b: String) -> Bool {
+        (a == "auto" && b == "manual") || (a == "manual" && b == "auto")
+    }
+
     /// 展示用截断：超限保留前 N 字符加省略号。
     static func truncatedPlayedWordText(_ text: String,
                                         maxCharacters: Int = playedWordTextLimit) -> String {
@@ -180,14 +190,15 @@ final class StatisticsService {
                                   targetLang: String, entry: String,
                                   translationText: String = "",
                                   engine: String = "", sourceApp: String = "",
-                                  requestID: String = "") {
+                                  requestID: String = "", trigger: String = "manual") {
         queue.async { [weak self] in
             guard let self else { return }
             do {
                 try self.recordTranslationSuccessSync(
                     text: text, sourceLang: sourceLang, targetLang: targetLang,
                     entry: entry, translationText: translationText,
-                    engine: engine, sourceApp: sourceApp, requestID: requestID)
+                    engine: engine, sourceApp: sourceApp, requestID: requestID,
+                    trigger: trigger)
                 NotificationCenter.default.post(name: .statisticsDidChange, object: nil)
             } catch { self.lastError = "\(error)" }
         }
@@ -219,7 +230,8 @@ final class StatisticsService {
                                       translationText: String = "",
                                       engine: String = "",
                                       sourceApp: String = "",
-                                      requestID: String = "") throws -> Bool {
+                                      requestID: String = "",
+                                      trigger: String = "manual") throws -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         if let settings, !settings.shouldCollect(appContext: sourceApp) {
@@ -227,13 +239,36 @@ final class StatisticsService {
         }
         let category = Self.classify(trimmed)
         let lemma = Self.normalizedForm(trimmed)
+        // 主窗口短窗去重（口径 b）：同文本同方向同入口 10 秒内，
+        // 自动与手动只计一次（先到者计，后到者不重复入账）；
+        // 两次手动是主动重查、两次自动是中间态演进，均不在此拦截
+        // （中间态由主窗口延迟确认防住，见 MainWindow pending 记录）。
+        if entry == "main_window" || entry == "main_window_reverse" {
+            let since = occurredAt.addingTimeInterval(-Self.mainWindowDedupWindow)
+                .timeIntervalSince1970
+            let prior = (try? db.query(
+                """
+                SELECT trigger FROM behavior_events
+                WHERE entry = ? AND lemma = ? AND source_lang = ?
+                  AND target_lang = ? AND occurred_at >= ?
+                  AND type IN ('query_word','query_phrase',
+                               'query_sentence','query_paragraph')
+                ORDER BY occurred_at DESC LIMIT 1;
+                """,
+                [.text(entry), .text(lemma), .text(sourceLang),
+                 .text(targetLang), .double(since)])) ?? []
+            if let priorTrigger = prior.first?["trigger"]?.stringValue,
+               Self.isAutoManualPair(priorTrigger, trigger) {
+                return false
+            }
+        }
         let sentenceHash = MemoryService.sentenceHash(for: trimmed)
         let event = BehaviorEvent(
             id: requestID.isEmpty ? UUID().uuidString : requestID,
             type: category.eventType, text: trimmed, sourceApp: sourceApp,
             occurredAt: occurredAt,
             entry: entry, sourceLang: sourceLang, targetLang: targetLang,
-            category: category.rawValue, trigger: "manual",
+            category: category.rawValue, trigger: trigger,
             requestID: requestID, sessionID: sessionID,
             windowID: entry == "main_window" || entry == "main_window_reverse"
                 ? "main_window" : "popup",

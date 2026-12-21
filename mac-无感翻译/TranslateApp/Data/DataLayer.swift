@@ -123,12 +123,12 @@ final class DataLayer {
                                   targetLang: String, entry: String,
                                   translationText: String = "",
                                   engine: String = "",
-                                  sourceApp: String = "") {
+                                  sourceApp: String = "", trigger: String = "manual") {
         guard isReady else { return }
         statistics?.recordTranslationSuccess(
             text: text, sourceLang: sourceLang, targetLang: targetLang,
             entry: entry, translationText: translationText, engine: engine,
-            sourceApp: sourceApp)
+            sourceApp: sourceApp, trigger: trigger)
     }
 
     /// 朗读喇叭点击记录（2026-12-21 口径：点一次记一次，原文/译文独立）。

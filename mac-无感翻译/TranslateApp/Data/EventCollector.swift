@@ -113,7 +113,7 @@ struct BehaviorEvent {
         switch entry {
         case "selection", "popup": return "selection"
         case "double_click": return "double_click"
-        case "clipboard", "copy": return "copy"
+        case "clipboard", "copy", "copy_auto", "copy_manual": return "copy"
         case "screenshot_ocr", "screenshot": return "screenshot"
         case "main_window", "main_window_reverse", "main_window_history": return "main_window"
         default: return entry

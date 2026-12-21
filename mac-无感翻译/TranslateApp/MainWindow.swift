@@ -51,6 +51,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private var task: Task<Void, Never>?
     private var autoTranslateTimer: Timer?
     private var reverseTranslateTimer: Timer?
+    /// 自动翻译记录延迟确认：继续输入即取消，中间态不入账（口径修复）
+    private var pendingAutoRecordTimers: [String: Timer] = [:]
     private var suppressAutoTranslate = false
     private var suppressReverseAutoTranslate = false
     /// 翻译进行中标志：updateActionButtonStates 靠它决定翻译按钮是否可用
@@ -441,7 +443,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
     // MARK: 翻译
 
-    @objc private func doTranslate() {
+    @objc private func doTranslate() { doTranslate(trigger: "manual") }
+
+    private func doTranslate(trigger: String) {
         let text = inputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let preferredSource = selectedSource()
@@ -496,7 +500,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                     self.setOutputTextProgrammatically(translated)
                     self.setStatus(isPolish ? "润色完成（AI 大模型）" : "翻译完成（\(primary.engine.displayName)）")
                     HistoryStore.shared.add(source: text, translation: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceLang: resolvedSource, targetLang: target)
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: resolvedSource, targetLang: target, entry: "main_window", translationText: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, sourceApp: Bundle.main.bundleIdentifier ?? "")
+                    self.recordMainWindowSuccess(text: text, sourceLang: resolvedSource, targetLang: target, entry: "main_window", translationText: translated, engine: isPolish ? "AI 润色" : primary.engine.displayName, trigger: trigger)
                     self.reloadHistory()
                     let alternates = results.filter { $0.engine != primary.engine }.compactMap { item -> String? in
                         if case .success(let value) = item.result { return "\(item.engine.displayName)：\(value)" }
@@ -513,7 +517,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     }
 
     /// 反向翻译：用户在译文框里输入文字，翻回原文框（源语言方向）
-    @objc private func doReverseTranslate() {
+    @objc private func doReverseTranslate() { doReverseTranslate(trigger: "auto") }
+
+    private func doReverseTranslate(trigger: String) {
         let text = outputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         // 反向翻译同样避免同语言：目标与译文识别语言相同则翻转
@@ -542,12 +548,44 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 case .success(let translated):
                     self.setInputTextProgrammatically(translated)
                     self.setStatus("反向翻译完成（\(primary.engine.displayName)）")
-                    DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: source, targetLang: target, entry: "main_window_reverse", translationText: translated, engine: primary.engine.displayName, sourceApp: Bundle.main.bundleIdentifier ?? "")
+                    self.recordMainWindowSuccess(text: text, sourceLang: source, targetLang: target, entry: "main_window_reverse", translationText: translated, engine: primary.engine.displayName, trigger: trigger)
                 case .failure(let error):
                     self.setStatus("反向翻译失败：\(error.localizedDescription)", isError: true)
                 }
             }
         }
+    }
+
+    /// 主窗口计数入账：手动立即记并取消待确认自动记录；
+    /// 自动延迟确认（StatisticsService.autoRecordConfirmDelay），
+    /// 期间继续输入或手动翻译则中间态/重复不入账。
+    /// 数据层另有 10 秒自动+手动短窗去重兜底。
+    private func recordMainWindowSuccess(text: String, sourceLang: String,
+                                         targetLang: String, entry: String,
+                                         translationText: String,
+                                         engine: String, trigger: String) {
+        cancelPendingAutoRecord(entry: entry)
+        let record = {
+            DataLayer.shared.recordTranslationSuccess(
+                text: text, sourceLang: sourceLang, targetLang: targetLang,
+                entry: entry, translationText: translationText, engine: engine,
+                sourceApp: Bundle.main.bundleIdentifier ?? "", trigger: trigger)
+        }
+        if trigger == "auto" {
+            pendingAutoRecordTimers[entry] = Timer.scheduledTimer(
+                withTimeInterval: StatisticsService.autoRecordConfirmDelay,
+                repeats: false) { [weak self] _ in
+                self?.pendingAutoRecordTimers[entry] = nil
+                record()
+            }
+        } else {
+            record()
+        }
+    }
+
+    private func cancelPendingAutoRecord(entry: String) {
+        pendingAutoRecordTimers[entry]?.invalidate()
+        pendingAutoRecordTimers[entry] = nil
     }
 
     @objc private func copyOutput() {
@@ -629,7 +667,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private func scheduleAutoTranslate() {
         autoTranslateTimer?.invalidate()
         autoTranslateTimer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: false) { [weak self] _ in
-            self?.doTranslate()
+            self?.doTranslate(trigger: "auto")
         }
     }
 
@@ -648,11 +686,13 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             updateInputPlaceholder()
             updateActionButtonStates()
             guard !suppressAutoTranslate else { return }
+            cancelPendingAutoRecord(entry: "main_window")
             scheduleAutoTranslate()
         } else if textView === outputView {
             updateOutputPlaceholder()
             updateActionButtonStates()
             guard !suppressReverseAutoTranslate else { return }
+            cancelPendingAutoRecord(entry: "main_window_reverse")
             scheduleReverseAutoTranslate()
         }
     }

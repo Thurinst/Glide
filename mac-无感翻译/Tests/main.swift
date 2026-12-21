@@ -953,5 +953,84 @@ do {
           "direction mismatched explicit source corrected")
 }
 
+
+// 口径修复：主窗口自动+手动短窗只计一次、copy 自动/主动区分、trigger 落库
+do {
+    let cdir = tmp + "-count-fix"
+    let clayer = DataLayer()
+    try clayer.bootstrap(directory: cdir, legacyHistory: cdir + "/none.json")
+    guard let cdb = clayer.database, let cstats = clayer.statistics else {
+        check(false, "count fix services ready"); throw NSError(domain: "t", code: 4)
+    }
+    let t0 = Date()
+    // 自动先到、手动后到（窗内）：只计一次
+    check(try cstats.recordTranslationSuccessSync(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", occurredAt: t0, trigger: "auto"),
+        "count auto first recorded")
+    check(try !cstats.recordTranslationSuccessSync(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", occurredAt: t0.addingTimeInterval(3),
+        trigger: "manual"),
+        "count manual within window deduped")
+    // 窗外主动重查照常累计
+    check(try cstats.recordTranslationSuccessSync(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window",
+        occurredAt: t0.addingTimeInterval(StatisticsService.mainWindowDedupWindow + 1),
+        trigger: "manual"),
+        "count manual outside window counted")
+    // 两次手动窗内是主动重查，不吞
+    check(try cstats.recordTranslationSuccessSync(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window",
+        occurredAt: t0.addingTimeInterval(StatisticsService.mainWindowDedupWindow + 3),
+        trigger: "manual"),
+        "count manual repeat counted")
+    // 手动先到、自动后到（窗内）：只计一次
+    check(try cstats.recordTranslationSuccessSync(
+        text: "volume", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", occurredAt: t0, trigger: "manual"),
+        "count manual first recorded")
+    check(try !cstats.recordTranslationSuccessSync(
+        text: "volume", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", occurredAt: t0.addingTimeInterval(2),
+        trigger: "auto"),
+        "count auto within window deduped")
+    // 不同方向不去重
+    check(try cstats.recordTranslationSuccessSync(
+        text: "volume", sourceLang: "en", targetLang: "en",
+        entry: "main_window", occurredAt: t0.addingTimeInterval(2),
+        trigger: "auto"),
+        "count different direction counted")
+    // copy 自动/主动：entry 与 trigger 区分，source 仍为 copy
+    _ = try cstats.recordTranslationSuccessSync(
+        text: "torque", sourceLang: "en", targetLang: "zh",
+        entry: "copy_auto", occurredAt: t0, trigger: "auto")
+    _ = try cstats.recordTranslationSuccessSync(
+        text: "torque", sourceLang: "en", targetLang: "zh",
+        entry: "copy_manual", occurredAt: t0, trigger: "manual")
+    let copyRows = try cdb.query(
+        "SELECT entry, trigger, source FROM behavior_events WHERE lemma = 'torque' ORDER BY entry;")
+    check(copyRows.count == 2
+          && copyRows[0]["entry"]?.stringValue == "copy_auto"
+          && copyRows[0]["trigger"]?.stringValue == "auto"
+          && copyRows[1]["entry"]?.stringValue == "copy_manual"
+          && copyRows[1]["trigger"]?.stringValue == "manual"
+          && copyRows.allSatisfy { $0["source"]?.stringValue == "copy" },
+          "count copy auto vs manual distinguished")
+    // trigger 落库：主窗口自动事件不再冒充 manual
+    let brakeTriggers = try cdb.query(
+        "SELECT trigger FROM behavior_events WHERE lemma = 'brake' ORDER BY occurred_at;")
+        .compactMap { $0["trigger"]?.stringValue }
+    check(brakeTriggers == ["auto", "manual", "manual"],
+          "count trigger persisted")
+    check(StatisticsService.isAutoManualPair("auto", "manual")
+          && StatisticsService.isAutoManualPair("manual", "auto")
+          && !StatisticsService.isAutoManualPair("manual", "manual")
+          && !StatisticsService.isAutoManualPair("auto", "auto"),
+          "count auto manual pair logic")
+} catch { check(false, "count fix threw: \(error)") }
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

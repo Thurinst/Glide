@@ -113,7 +113,7 @@ final class SelectionMonitor {
 
     /// 手动触发：翻译剪贴板 / 当前选中（快捷键用）
     func translateClipboardOrSelection() {
-        fetchSelectedText(forceClipboardFallback: true, source: "copy")
+        fetchSelectedText(forceClipboardFallback: true, source: "copy_manual")
     }
 
     /// 某段文字已经进入翻译（点「译」按钮、快捷键、复制触发）时记下，
