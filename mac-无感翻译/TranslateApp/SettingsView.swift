@@ -217,7 +217,7 @@ final class SettingsWindowController: NSWindowController {
         let deepSeekPreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewDeepSeekVoice))
         deepSeekPreviewBtn.bezelStyle = .rounded
         deepSeekKeyField.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        func voiceRow(_ title: String, _ popup: NSPopUpButton, _ preview: NSButton) -> NSView {
+        func voiceRow(_ title: String, _ popup: NSPopUpButton, _ preview: NSView) -> NSView {
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 13)
             let r = NSStackView(views: [label, popup, preview])
