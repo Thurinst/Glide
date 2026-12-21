@@ -118,6 +118,11 @@ final class SettingsWindowController: NSWindowController {
         l.lineBreakMode = .byWordWrapping
         l.usesSingleLineMode = false
         l.cell?.wraps = true
+        l.maximumNumberOfLines = 0
+        // 关键：不给最大布局宽度时 label 按整串固有宽度排版，长说明一行溢出不换行；
+        // 窗口宽 560，内容区约 496，tabView 里再把 hint 宽度钉到 stack 宽度双保险
+        l.preferredMaxLayoutWidth = 496
+        l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return l
     }
 
@@ -144,6 +149,10 @@ final class SettingsWindowController: NSWindowController {
             stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
         ])
+        // 说明文字（hint 等 NSTextField）宽度钉满内容区，超长自动换行，不再一行溢出
+        for view in views where view is NSTextField {
+            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
         let item = NSTabViewItem(identifier: label)
         item.label = label
         item.view = container
@@ -232,19 +241,38 @@ final class SettingsWindowController: NSWindowController {
         let hotkeyTab = tabView(label: "快捷键", views: hotkeyViews)
 
         // ---- 关于 ----
-        let versionLabel = NSTextField(labelWithString: "无感翻译  \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")")
-        versionLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        // 图标 + 品牌名 + 版本号在一块：左图标，右名称/版本/作者
+        let iconView = NSImageView(image: NSApp.applicationIconImage)
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+        iconView.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        iconView.heightAnchor.constraint(equalToConstant: 72).isActive = true
+        let nameLabel = NSTextField(labelWithString: "无感翻译 Wuglow")
+        nameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
+        let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
+        let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        let versionText = (buildVersion.isEmpty || buildVersion == shortVersion)
+            ? "版本 \(shortVersion)" : "版本 \(shortVersion)（\(buildVersion)）"
+        let versionLabel = NSTextField(labelWithString: versionText)
+        versionLabel.font = .systemFont(ofSize: 13)
+        versionLabel.textColor = .secondaryLabelColor
         let authorLabel = NSTextField(labelWithString: "作者：Pudding")
         authorLabel.font = .systemFont(ofSize: 13)
         authorLabel.textColor = .secondaryLabelColor
+        let aboutTextStack = NSStackView(views: [nameLabel, versionLabel, authorLabel])
+        aboutTextStack.orientation = .vertical
+        aboutTextStack.alignment = .leading
+        aboutTextStack.spacing = 4
+        let aboutHeader = NSStackView(views: [iconView, aboutTextStack])
+        aboutHeader.orientation = .horizontal
+        aboutHeader.alignment = .centerY
+        aboutHeader.spacing = 16
         let permBtn = NSButton(title: "检查辅助功能权限…", target: self, action: #selector(checkPermission))
         permBtn.bezelStyle = .rounded
         let updateBtn = NSButton(title: "检查更新…", target: self, action: #selector(checkForUpdates))
         updateBtn.bezelStyle = .rounded
         let aboutTab = tabView(label: "关于", views: [
             sectionHeader("关于"),
-            versionLabel,
-            authorLabel,
+            aboutHeader,
             hint("菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，历史记录与生词本一键导出 Anki。"),
             permBtn,
             updateBtn,
