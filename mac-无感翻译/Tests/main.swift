@@ -936,5 +936,22 @@ do {
     try mdmem.settings.setRetrievalEnabled(true)
 } catch { check(false, "md threw: \(error)") }
 
+// 翻译方向：自动识别绝不中译中/英译英，明确同语言才润色
+do {
+    let zhAuto = LanguageDirection.resolve(detected: "zh", preferredSource: "auto", preferredTarget: "zh-CN")
+    check(zhAuto.source == "zh" && zhAuto.target == "en" && !zhAuto.isPolish,
+          "direction zh auto flips target to en")
+    let enAuto = LanguageDirection.resolve(detected: "en", preferredSource: "auto", preferredTarget: "en")
+    check(enAuto.source == "en" && enAuto.target == "zh" && !enAuto.isPolish,
+          "direction en auto flips target to zh")
+    let zhFixed = LanguageDirection.resolve(detected: "zh", preferredSource: "zh", preferredTarget: "en")
+    check(zhFixed.target == "en" && !zhFixed.isPolish, "direction zh to en unchanged")
+    let polish = LanguageDirection.resolve(detected: "zh", preferredSource: "zh", preferredTarget: "zh")
+    check(polish.isPolish && polish.target == "zh", "direction explicit same language polish")
+    let mismatch = LanguageDirection.resolve(detected: "en", preferredSource: "zh", preferredTarget: "zh")
+    check(mismatch.source == "en" && mismatch.target == "zh" && !mismatch.isPolish,
+          "direction mismatched explicit source corrected")
+}
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

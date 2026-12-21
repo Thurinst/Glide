@@ -99,3 +99,27 @@ struct SessionDeadline {
         now - startedAt >= timeout
     }
 }
+
+/// 翻译方向判定（纯逻辑，可单元测试）：自动识别时绝不出现中译中/英译英。
+/// 规则：识别语言与目标相同则翻转目标；唯一例外是用户在主窗口明确
+/// 把源与目标都选成识别语言——那是主动润色模式，保留同语言。
+enum LanguageDirection {
+    static func resolve(detected: String, preferredSource: String,
+                        preferredTarget: String) -> (source: String, target: String, isPolish: Bool) {
+        let detected = detected == "zh" ? "zh" : "en"
+        let opposite = detected == "zh" ? "en" : "zh"
+        func norm(_ v: String) -> String {
+            if v == "zh" || v == "zh-CN" { return "zh" }
+            if v == "en" { return "en" }
+            return "auto"
+        }
+        let source = norm(preferredSource)
+        var target = norm(preferredTarget)
+        // 明确同语言润色：源、目标都由用户选定且与识别语言一致
+        if source == detected, target == detected {
+            return (detected, detected, true)
+        }
+        if target == "auto" || target == detected { target = opposite }
+        return (detected, target, false)
+    }
+}

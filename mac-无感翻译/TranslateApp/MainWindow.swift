@@ -444,18 +444,27 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     @objc private func doTranslate() {
         let text = inputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        var source = selectedSource()
-        var target = selectedTarget()
-        // 自动识别优先：检测语言与目标相同且用户未明确指定同语言润色时，翻转方向
+        let preferredSource = selectedSource()
+        // 自动识别避免中译中/英译英：识别语言与目标相同自动翻转；
+        // 只有用户明确把源和目标都选成识别语言时才保留润色模式。
         let detected = TranslationService.shared.detectLanguage(of: text)
-        if detected == target, source != detected {
-            target = detected == "zh" ? "en" : "zh"
-            source = detected
-            sourcePopup.selectItem(at: detected == "zh" ? 1 : 2)
+        let direction = LanguageDirection.resolve(
+            detected: detected, preferredSource: preferredSource,
+            preferredTarget: selectedTarget())
+        let source = direction.source
+        let target = direction.target
+        let resolvedSource = direction.source
+        let isPolish = direction.isPolish
+        if !isPolish {
             targetPopup.selectItem(at: target == "en" ? 1 : 0)
+            // 源选「自动检测」时保持自动，不被一次翻译改成固定语言；
+            // 源选了与原文不符的语言时纠正为识别语言，界面与实际一致
+            if preferredSource != "auto", preferredSource != detected {
+                sourcePopup.selectItem(at: detected == "zh" ? 1 : 2)
+                TranslateSettings.shared.fixedSource = detected
+            }
         }
-        let resolvedSource = source == "auto" ? detected : source
-        let isPolish = resolvedSource == target
+        updatePolishHint()
 
         setTranslating(true)
         setStatus(isPolish ? "正在润色…" : "正在翻译…")
@@ -507,16 +516,13 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     @objc private func doReverseTranslate() {
         let text = outputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
-        // 译文框的语言就是目标语言；翻回的方向是源语言；源语言是「自动检测」时按译文实测语言取反
-        let source = selectedTarget()
+        // 反向翻译同样避免同语言：目标与译文识别语言相同则翻转
         let detected = TranslationService.shared.detectLanguage(of: text)
-        let target: String
-        if selectedSource() == "auto" {
-            target = detected == "zh" ? "en" : "zh"
-        } else {
-            target = selectedSource()
-        }
-        guard source != target else { return }
+        let direction = LanguageDirection.resolve(
+            detected: detected, preferredSource: "auto",
+            preferredTarget: selectedSource())
+        let source = direction.source
+        let target = direction.target
 
         setTranslating(true)
         setStatus("正在反向翻译…")

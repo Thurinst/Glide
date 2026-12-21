@@ -192,6 +192,11 @@ final class TranslateSettings: @unchecked Sendable {
         set { d.set(newValue, forKey: "recordSelectionHistory") }
     }
     /// 启动时自动检查更新：启动后延迟查一次 GitHub 最新 Release（默认开，可在设置 → 通用里关）
+    /// 状态栏（菜单栏）是否在图标旁显示名称「无感翻译」（默认关，只显示图标）
+    var showStatusBarName: Bool {
+        get { d.object(forKey: "showStatusBarName") as? Bool ?? false }
+        set { d.set(newValue, forKey: "showStatusBarName") }
+    }
     var autoCheckForUpdates: Bool {
         get { d.object(forKey: "autoCheckForUpdates") as? Bool ?? true }
         set { d.set(newValue, forKey: "autoCheckForUpdates") }
@@ -247,12 +252,13 @@ final class TranslationService: @unchecked Sendable {
     static let shared = TranslationService()
     private init() {}
 
+    /// 弹窗/划词等自动识别入口的目标语言：固定目标与识别语言相同时
+    /// 自动翻转，绝不中译中/英译英（润色只在主窗口明确选同语言时）。
     func targetLanguage(for text: String) -> String {
-        let s = TranslateSettings.shared
-        if s.fixedTarget != "auto" { return s.fixedTarget }
-        // 含中文字符 -> 译成英文，否则译成中文
-        let hasChinese = text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
-        return hasChinese ? "en" : "zh-CN"
+        let direction = LanguageDirection.resolve(
+            detected: detectLanguage(of: text), preferredSource: "auto",
+            preferredTarget: TranslateSettings.shared.fixedTarget)
+        return direction.target == "zh" ? "zh-CN" : "en"
     }
 
     /// 语言检测：含中文 -> zh，否则 -> en
@@ -266,15 +272,8 @@ final class TranslationService: @unchecked Sendable {
         guard !trimmed.isEmpty else { throw TranslateError.emptyText }
         // 太长截断，避免免费接口报错；弹窗场景一般都是短句
         let input = String(trimmed.prefix(5000))
+        // 自动识别入口：目标已由 targetLanguage 保证与原文不同语言，不走润色
         let target = targetLanguage(for: input)
-        let normalizedTarget = target == "zh-CN" ? "zh" : target
-        // 润色模式：源语言与目标语言相同时走 AI 润色（有 Key 才行）
-        if normalizedTarget == detectLanguage(of: input) {
-            guard !TranslateSettings.shared.apiKey.isEmpty else {
-                throw TranslateError.apiError("源语言与目标语言相同，已切换为润色模式，请先在设置 → 翻译服务里填写 AI API Key")
-            }
-            return try await polish(input)
-        }
         return try await translate(input, source: "auto", target: target, engine: TranslateSettings.shared.engine)
     }
 

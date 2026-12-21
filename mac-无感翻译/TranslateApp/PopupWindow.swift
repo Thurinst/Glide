@@ -218,7 +218,8 @@ final class PopupWindow: NSPanel {
     }
     @objc private func speakTranslation() {
         guard !currentTranslation.isEmpty else { return }
-        let target = TranslateSettings.shared.fixedTarget
+        // 译文语言按实际翻译方向（自动翻转后与固定目标可能不同）
+        let target = TranslationService.shared.targetLanguage(for: currentOriginal)
         SpeechService.shared.speak(currentTranslation, language: target == "en" ? "en-US" : "zh-CN", kind: .translation, trigger: "manual", entry: "popup")
     }
     @objc private func togglePin() {

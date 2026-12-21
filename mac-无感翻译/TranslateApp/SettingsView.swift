@@ -60,6 +60,7 @@ final class SettingsWindowController: NSWindowController {
     // MARK: 通用
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let autoUpdateCheck = NSButton(checkboxWithTitle: "启动时自动检查更新", target: nil, action: nil)
+    private let statusBarNameCheck = NSButton(checkboxWithTitle: "在状态栏显示名称（图标旁显示「无感翻译」）", target: nil, action: nil)
     private let autoCheck = NSButton(checkboxWithTitle: "划词翻译总开关（关掉则拖拽和双击选中都不翻译）", target: nil, action: nil)
     private let dragSelectCheck = NSButton(checkboxWithTitle: "拖拽划词选中时翻译（关掉则拖拽选中不翻译）", target: nil, action: nil)
     private let doubleClickSelectCheck = NSButton(checkboxWithTitle: "双击选中时翻译：双击/三击选词也出「译」图标（关掉则双击选中不翻译）", target: nil, action: nil)
@@ -172,7 +173,7 @@ final class SettingsWindowController: NSWindowController {
         guard let content = window?.contentView else { return }
 
         // ---- 通用 ----
-        for check in [launchCheck, autoUpdateCheck, autoCheck, dragSelectCheck, doubleClickSelectCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
+        for check in [launchCheck, autoUpdateCheck, statusBarNameCheck, autoCheck, dragSelectCheck, doubleClickSelectCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
             check.target = self
             check.action = #selector(saveAll)
         }
@@ -230,6 +231,7 @@ final class SettingsWindowController: NSWindowController {
             sectionHeader("启动与行为"),
             launchCheck,
             autoUpdateCheck,
+            statusBarNameCheck,
             sectionHeader("划词触发"),
             autoCheck,
             indented(dragSelectCheck),
@@ -281,7 +283,7 @@ final class SettingsWindowController: NSWindowController {
             hint("OpenAI: https://api.openai.com/v1  DeepSeek: https://api.deepseek.com/v1  通义: https://dashscope.aliyuncs.com/compatible-mode/v1"),
             row("AI API Key：", apiKeyField),
             row("AI 模型：", modelField),
-            hint("如 gpt-4o-mini、deepseek-chat、qwen-plus。源语言与目标语言相同时自动用 AI 润色。"),
+            hint("如 gpt-4o-mini、deepseek-chat、qwen-plus。自动识别时不会中译中/英译英：原文与目标同语言会自动翻转方向；只有在主窗口明确把源和目标选成同一种语言时才走 AI 润色。"),
             sectionHeader("目标语言"),
             row("目标语言：", targetPopup),
         ])
@@ -375,6 +377,7 @@ final class SettingsWindowController: NSWindowController {
         targetPopup.selectItem(at: s.fixedTarget == "auto" ? 0 : (s.fixedTarget == "zh-CN" ? 1 : 2))
         launchCheck.state = s.launchAtLogin ? .on : .off
         autoUpdateCheck.state = s.autoCheckForUpdates ? .on : .off
+        statusBarNameCheck.state = s.showStatusBarName ? .on : .off
         autoCheck.state = s.autoTranslateOnSelect ? .on : .off
         dragSelectCheck.state = s.dragSelectEnabled ? .on : .off
         doubleClickSelectCheck.state = s.doubleClickSelectEnabled ? .on : .off
@@ -467,6 +470,8 @@ final class SettingsWindowController: NSWindowController {
         s.fixedTarget = targetPopup.indexOfSelectedItem == 0 ? "auto" : (targetPopup.indexOfSelectedItem == 1 ? "zh-CN" : "en")
         s.launchAtLogin = launchCheck.state == .on
         s.autoCheckForUpdates = autoUpdateCheck.state == .on
+        s.showStatusBarName = statusBarNameCheck.state == .on
+        NotificationCenter.default.post(name: Notification.Name("showStatusBarNameChanged"), object: nil)
         s.autoTranslateOnSelect = autoCheck.state == .on
         s.dragSelectEnabled = dragSelectCheck.state == .on
         s.doubleClickSelectEnabled = doubleClickSelectCheck.state == .on

@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var clipboardTimer: Timer?
     private var pendingSelectionSource = "selection"
     private var memoryWC: MemoryPanelWindowController?
+    private var statusNameItem: NSMenuItem?
 
     // 剪贴板监听防重：上次处理过的剪贴板内容、以及我们自己复制出去的译文不重复触发
     private var lastClipboardChangeCount = 0
@@ -60,6 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem.button?.toolTip = "无感翻译：选中文字自动翻译"
         buildMenu()
+        applyStatusBarName()
+        // 设置页改开关后即时生效，不用重启
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("showStatusBarNameChanged"),
+            object: nil, queue: .main) { [weak self] _ in self?.applyStatusBarName() }
 
         monitor.onSelectedText = { [weak self] text, point, source in
             self?.handleSelection(text, at: point, source: source)
@@ -201,6 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let silentItem = NSMenuItem(title: "静默 OCR  ⌥⇧S", action: #selector(silentOCRTranslate), keyEquivalent: "")
         let memoryItem = NSMenuItem(title: "记忆面板", action: #selector(openMemoryPanel), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
+        let nameItem = NSMenuItem(title: "在状态栏显示名称", action: #selector(toggleStatusBarName), keyEquivalent: "")
+        statusNameItem = nameItem
         let permItem = NSMenuItem(title: "检查辅助功能权限…", action: #selector(checkPermission), keyEquivalent: "")
         let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
         let emergencyItem = NSMenuItem(title: "紧急取消（截图/弹窗/朗读）", action: #selector(emergencyCancel), keyEquivalent: "")
@@ -212,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(silentItem)
         menu.addItem(.separator())
         menu.addItem(memoryItem)
+        menu.addItem(nameItem)
         menu.addItem(settingsItem)
         menu.addItem(permItem)
         menu.addItem(updateItem)
@@ -220,6 +229,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quitItem)
         for item in menu.items where item !== quitItem { item.target = self }
         statusItem.menu = menu
+    }
+
+    /// 状态栏名称开关：开则图标旁显示「无感翻译」，关则只显示图标
+    private func applyStatusBarName() {
+        let show = TranslateSettings.shared.showStatusBarName
+        statusNameItem?.state = show ? .on : .off
+        guard let button = statusItem.button else { return }
+        if button.image != nil {
+            button.imagePosition = show ? .imageLeading : .imageOnly
+            button.title = show ? "无感翻译" : ""
+        } else {
+            button.title = show ? "无感翻译" : "译"
+        }
+    }
+
+    @objc private func toggleStatusBarName() {
+        TranslateSettings.shared.showStatusBarName.toggle()
+        applyStatusBarName()
     }
 
     @objc private func translateNow() { monitor.translateClipboardOrSelection() }
@@ -317,28 +344,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let detected = TranslationService.shared.detectLanguage(of: text)
         translateTask = Task { [weak self] in
             guard let self = self else { return }
-            // 润色模式：源语言与目标语言相同，且已填 AI Key
-            if normalizedTarget == detected, !TranslateSettings.shared.apiKey.isEmpty {
-                do {
-                    let polished = try await TranslationService.shared.polish(text)
-                    if Task.isCancelled { return }
-                    await MainActor.run {
-                        self.popup.showResult(polished, engineName: "AI 润色")
-                        self.lastTranslatedResult = polished
-                        if self.canPersist(entry: entry, sourceApp: sourceApp) {
-                            if TranslateSettings.shared.recordSelectionHistory {
-                                HistoryStore.shared.add(source: text, translation: polished, engine: "AI 润色", sourceLang: detected, targetLang: normalizedTarget)
-                            }
-                            DataLayer.shared.recordTranslationSuccess(text: text, sourceLang: detected, targetLang: normalizedTarget, entry: entry, translationText: polished, engine: "AI 润色", sourceApp: sourceApp)
-                        }
-                        if TranslateSettings.shared.autoSpeak { self.speak(text: polished, target: target, entry: entry) }
-                    }
-                } catch {
-                    if Task.isCancelled { return }
-                    await MainActor.run { self.popup.showError(error.localizedDescription) }
-                }
-                return
-            }
             // 多引擎并行对照
             let results = await TranslationService.shared.translateAllEngines(text, source: "auto", target: target)
             if Task.isCancelled { return }
