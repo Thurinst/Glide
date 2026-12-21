@@ -565,21 +565,22 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                                          translationText: String,
                                          engine: String, trigger: String) {
         cancelPendingAutoRecord(entry: entry)
-        let record = {
-            DataLayer.shared.recordTranslationSuccess(
-                text: text, sourceLang: sourceLang, targetLang: targetLang,
-                entry: entry, translationText: translationText, engine: engine,
-                sourceApp: Bundle.main.bundleIdentifier ?? "", trigger: trigger)
-        }
+        let bundleID = Bundle.main.bundleIdentifier ?? ""
         if trigger == "auto" {
             pendingAutoRecordTimers[entry] = Timer.scheduledTimer(
                 withTimeInterval: StatisticsService.autoRecordConfirmDelay,
                 repeats: false) { [weak self] _ in
                 self?.pendingAutoRecordTimers[entry] = nil
-                record()
+                DataLayer.shared.recordTranslationSuccess(
+                    text: text, sourceLang: sourceLang, targetLang: targetLang,
+                    entry: entry, translationText: translationText, engine: engine,
+                    sourceApp: bundleID, trigger: trigger)
             }
         } else {
-            record()
+            DataLayer.shared.recordTranslationSuccess(
+                text: text, sourceLang: sourceLang, targetLang: targetLang,
+                entry: entry, translationText: translationText, engine: engine,
+                sourceApp: bundleID, trigger: trigger)
         }
     }
 
