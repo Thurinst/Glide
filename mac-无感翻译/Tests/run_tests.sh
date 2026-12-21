@@ -16,4 +16,13 @@ swiftc -o /tmp/glide-datalayer-tests \
   TranslateApp/InteractionSafety.swift \
   Tests/main.swift \
   -lsqlite3 -framework Security
-/tmp/glide-datalayer-tests
+# 失败行转 GitHub annotation，日志不可见时也能定位（本地运行无副作用）
+set +e
+/tmp/glide-datalayer-tests 2>&1 | tee /tmp/glide-datalayer-tests.log
+status=${PIPESTATUS[0]}
+if [ "$status" -ne 0 ]; then
+  grep -E "^FAIL" /tmp/glide-datalayer-tests.log | head -20 | while IFS= read -r line; do
+    echo "::error::$line"
+  done
+fi
+exit "$status"
