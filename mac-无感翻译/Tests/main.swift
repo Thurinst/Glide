@@ -1123,8 +1123,8 @@ do {
     let clutch = tm.pendingCandidates().first
     check(clutch?.term == "clutch", "teach clutch candidate pending")
     if let clutch { try tm.rejectCandidate(id: clutch.id) }
-    check(tm.pendingCandidates().isEmpty
-          && (try tm.generateCandidates()) == 0,
+    let regenerated = try tm.generateCandidates()
+    check(tm.pendingCandidates().isEmpty && regenerated == 0,
           "teach rejected candidate never regenerated")
     check(tm.glossary(term: "clutch") == nil,
           "teach rejected candidate not effective")
