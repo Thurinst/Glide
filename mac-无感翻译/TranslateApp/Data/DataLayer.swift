@@ -24,6 +24,9 @@ final class DataLayer {
     private(set) var isReady = false
     /// 敏感 App 排除名单主线程快照：nil = 尚未加载（剪贴板前置门 fail-closed）。
     private(set) var excludedAppsSnapshot: Set<String>?
+    /// 领域名缓存（主线程读，供纠错对话框下拉；bootstrap 后填充）
+    private(set) var domainNames: [String] = MemoryRepository.domainSeeds.map { $0.name }
+    private(set) var currentDomainName: String = "通用"
 
     /// 数据目录：~/Library/Application Support/无感翻译/TranslationMemory/
     static func defaultDirectory() -> String {
@@ -101,6 +104,15 @@ final class DataLayer {
         dataDirectory = directory
         // 迁移后由 L0 重建 L1（旧事件 term_id 已回填）；失败不阻塞翻译
         try? memService.recomputeAllTerms()
+        // 记忆可教：领域种子幂等播种 + 由行为生成待确认候选（限频，未确认不生效）
+        try? memory?.seedDomains()
+        try? memory?.generateCandidates()
+        let names = memory?.domains().map { $0.name } ?? []
+        let current = memory?.currentDomain ?? "通用"
+        DispatchQueue.main.async { [weak self] in
+            if !names.isEmpty { self?.domainNames = names }
+            self?.currentDomainName = current
+        }
         isReady = true
     }
 
@@ -149,5 +161,22 @@ final class DataLayer {
         statistics?.recordPlaybackCompleted(
             text: text, kind: kind, entry: entry,
             durationMs: durationMs, lang: lang)
+    }
+}
+
+extension DataLayer {
+    /// 一键纠错（后台执行，完成后主线程回调成功与否）。
+    func teachCorrection(original: String, wrong: String, correct: String,
+                         domain: String, completion: @escaping (Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ok = (try? self?.memory?.teachCorrection(
+                original: original, wrong: wrong, correct: correct,
+                domain: domain)) ?? false
+            if ok { self?.memory?.currentDomain = domain }
+            DispatchQueue.main.async {
+                if ok { self?.currentDomainName = domain }
+                completion(ok)
+            }
+        }
     }
 }

@@ -116,6 +116,7 @@ final class PopupWindow: NSPanel {
         let speakOrigButton = iconButton(symbol: "speaker.wave.1.fill", tooltip: "朗读原文", action: #selector(speakOriginal))
         let speakButton = iconButton(symbol: "speaker.wave.2.fill", tooltip: "朗读译文", action: #selector(speakTranslation))
         let copyButton = iconButton(symbol: "doc.on.doc", tooltip: "复制译文", action: #selector(copyTranslation))
+        let teachButton = iconButton(symbol: "pencil", tooltip: "纠正译法（记住）", action: #selector(teachCorrection))
         pinButton = iconButton(symbol: "pin", tooltip: "固定窗口", action: #selector(togglePin))
         let hintLabel = NSTextField(labelWithString: "Esc 关闭")
         hintLabel.font = .systemFont(ofSize: 11)
@@ -124,7 +125,7 @@ final class PopupWindow: NSPanel {
         let actionSpacer = NSView()
         actionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         actionSpacer.translatesAutoresizingMaskIntoConstraints = false
-        let actions = NSStackView(views: [speakOrigButton, speakButton, copyButton, pinButton, actionSpacer, statusLabel, hintLabel])
+        let actions = NSStackView(views: [speakOrigButton, speakButton, copyButton, teachButton, pinButton, actionSpacer, statusLabel, hintLabel])
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 6
@@ -209,6 +210,16 @@ final class PopupWindow: NSPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self = self, self.statusLabel.stringValue == "已复制 ✓" else { return }
             self.statusLabel.stringValue = self.currentEngineName
+        }
+    }
+    @objc private func teachCorrection() {
+        guard !currentOriginal.isEmpty, !currentTranslation.isEmpty else { return }
+        TeachUI.promptCorrection(original: currentOriginal,
+                                 current: currentTranslation) { [weak self] correct in
+            guard let self else { return }
+            self.currentTranslation = correct
+            self.resultLabel.stringValue = correct
+            self.statusLabel.stringValue = "已记住这个译法 ✓"
         }
     }
     @objc private func speakOriginal() {

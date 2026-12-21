@@ -33,6 +33,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private var copyButton: NSButton!
     private var speakSourceButton: NSButton!
     private var speakButton: NSButton!
+    private var teachButton: NSButton!
     /// 历史记录底部工具栏图标按钮（提为属性，供禁用态管理）
     private var historyFavButton: NSButton!
     private var historySpeakButton: NSButton!
@@ -314,10 +315,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         copyButton = DesignSystem.secondaryButton(title: "复制译文", symbol: "doc.on.doc", target: self, action: #selector(copyOutput))
         speakSourceButton = DesignSystem.secondaryButton(title: "朗读原文", symbol: "speaker.wave.1.fill", target: self, action: #selector(speakSource))
         speakButton = DesignSystem.secondaryButton(title: "朗读译文", symbol: "speaker.wave.2.fill", target: self, action: #selector(speakOutput))
+        teachButton = DesignSystem.secondaryButton(title: "纠正译法", symbol: "pencil", target: self, action: #selector(teachCorrection))
         let actionSpacer = NSView()
         actionSpacer.translatesAutoresizingMaskIntoConstraints = false
         actionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let actionRow = NSStackView(views: [translateButton, actionSpacer, copyButton, speakSourceButton, speakButton])
+        let actionRow = NSStackView(views: [translateButton, actionSpacer, copyButton, teachButton, speakSourceButton, speakButton])
         actionRow.orientation = .horizontal
         actionRow.alignment = .centerY
         actionRow.spacing = DesignSystem.space12
@@ -594,6 +596,16 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(outputView.string, forType: .string)
         setStatus("已复制译文")
+    }
+
+    @objc private func teachCorrection() {
+        let original = inputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = outputView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !original.isEmpty, !current.isEmpty else { return }
+        TeachUI.promptCorrection(original: original, current: current) { [weak self] correct in
+            self?.outputView.string = correct
+            self?.setStatus("已记住这个译法 ✓")
+        }
     }
 
     @objc private func speakOutput() { speakOutputWithTrigger("manual") }

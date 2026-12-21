@@ -1032,5 +1032,103 @@ do {
           "count auto manual pair logic")
 } catch { check(false, "count fix threw: \(error)") }
 
+
+// 记忆可教（总步骤 2）：领域种子 / 纠错落库 / 候选生成确认拒绝
+do {
+    let tlayer = DataLayer()
+    try tlayer.bootstrap(directory: tmp + "-teach", legacyHistory: tmp + "/none.json")
+    guard let tdb = tlayer.database, let tm = tlayer.memory else {
+        check(false, "teach layer nil"); throw NSError(domain: "teach", code: 1)
+    }
+    // 领域种子幂等
+    try tm.seedDomains(); try tm.seedDomains()
+    let domains = tm.domains()
+    check(domains.count == MemoryRepository.domainSeeds.count
+          && domains.first?.name == "通用", "teach domain seeds idempotent")
+    check(tlayer.domainNames.contains("汽车 IVI"), "teach domain names cached")
+    // 纠错落库：corrections + glossary(领域) + specified 记忆
+    check(try tm.teachCorrection(original: "volume", wrong: "卷",
+                                 correct: "音量", domain: "汽车 IVI"),
+          "teach correction saved")
+    check(tm.correction(for: "volume") == "音量", "teach correction readable")
+    check(tm.glossary(term: "volume", domain: "汽车 IVI")?.translation == "音量",
+          "teach glossary domain scoped")
+    check(tm.memories(kind: "term_translation")
+            .contains { $0.trustLevel == "user_specified" },
+          "teach specified memory recorded")
+    check(try tm.teachCorrection(original: " ", wrong: "", correct: "x") == false,
+          "teach empty rejected")
+    // 通用领域存空 domain
+    _ = try tm.teachCorrection(original: "brake", wrong: "休息",
+                               correct: "刹车", domain: "通用")
+    check(tm.glossary(term: "brake")?.translation == "刹车",
+          "teach general domain empty key")
+    // 候选生成：torque 跨天 3 次同译法 -> 生成；已教的 volume 不生成
+    let nowTs = Date().timeIntervalSince1970
+    for (term, lemma) in [("torque|en", "torque"), ("volume|en", "volume")] {
+        _ = try tdb.execute(
+            """
+            INSERT INTO term_state(term_id, kind, lemma, lang, translate_count,
+                                   distinct_days, updated_at)
+            VALUES(?, 'word', ?, 'en', 3, 2, ?);
+            """, [.text(term), .text(lemma), .double(nowTs)])
+        for i in 0..<3 {
+            _ = try tdb.execute(
+                """
+                INSERT INTO behavior_events
+                (id, type, text, occurred_at, recorded_at, request_id, source,
+                 action, term_id, surface, lemma, lang, translation_text, result)
+                VALUES(?, 'query_word', ?, ?, ?, ?, 'main_window', 'translate',
+                       ?, ?, ?, 'en', ?, 'success');
+                """,
+                [.text(UUID().uuidString), .text(lemma),
+                 .double(nowTs - Double(2 - i) * 86400), .double(nowTs),
+                 .text(UUID().uuidString), .text(term), .text(lemma),
+                 .text(lemma), .text(lemma == "torque" ? "扭矩" : "音量")])
+        }
+    }
+    let made = try tm.generateCandidates()
+    check(made == 1, "teach candidate generated once (taught term skipped)")
+    check(try tm.generateCandidates() == 0, "teach candidate deduped")
+    let pending = tm.pendingCandidates()
+    check(pending.count == 1 && pending.first?.term == "torque"
+          && pending.first?.translation == "扭矩",
+          "teach candidate pending readable")
+    // 确认 -> glossary 生效 + user_confirmed
+    try tm.confirmCandidate(id: pending[0].id)
+    check(tm.glossary(term: "torque")?.translation == "扭矩",
+          "teach candidate confirm writes glossary")
+    check(tm.pendingCandidates().isEmpty, "teach candidate confirmed leaves pending")
+    // 拒绝 -> 永久忽略不再生成
+    _ = try tdb.execute(
+        """
+        INSERT INTO term_state(term_id, kind, lemma, lang, translate_count,
+                               distinct_days, updated_at)
+        VALUES('clutch|en', 'word', 'clutch', 'en', 4, 3, ?);
+        """, [.double(nowTs)])
+    for i in 0..<4 {
+        _ = try tdb.execute(
+            """
+            INSERT INTO behavior_events
+            (id, type, text, occurred_at, recorded_at, request_id, source,
+             action, term_id, surface, lemma, lang, translation_text, result)
+            VALUES(?, 'query_word', 'clutch', ?, ?, ?, 'main_window',
+                   'translate', 'clutch|en', 'clutch', 'clutch', 'en',
+                   '离合器', 'success');
+            """,
+            [.text(UUID().uuidString), .double(nowTs - Double(3 - i) * 86400),
+             .double(nowTs), .text(UUID().uuidString)])
+    }
+    check(try tm.generateCandidates() == 1, "teach second candidate generated")
+    let clutch = tm.pendingCandidates().first
+    check(clutch?.term == "clutch", "teach clutch candidate pending")
+    if let clutch { try tm.rejectCandidate(id: clutch.id) }
+    check(tm.pendingCandidates().isEmpty
+          && (try tm.generateCandidates()) == 0,
+          "teach rejected candidate never regenerated")
+    check(tm.glossary(term: "clutch") == nil,
+          "teach rejected candidate not effective")
+} catch { check(false, "teach threw: \(error)") }
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

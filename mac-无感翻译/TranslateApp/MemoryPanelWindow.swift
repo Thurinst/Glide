@@ -4,6 +4,39 @@ import UniformTypeIdentifiers
 /// 记忆面板 V1：本地检索与用户控制入口。
 /// 数据只经 MemoryQueryService / MemoryService（业务服务层），UI 不碰数据库；
 /// 查询走后台队列 + 代次号防过期覆盖，不阻塞主线程（P0 红线）。
+
+/// 一键纠错对话框（弹窗/主窗口/记忆面板共用）：改译法 + 选领域，
+/// 保存即用户指定记忆（corrections+glossary），下次翻译优先（注入为总步骤 3）。
+enum TeachUI {
+    static func promptCorrection(original: String, current: String,
+                                 completion: @escaping (String) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "纠正译法"
+        alert.informativeText = "「\(original)」以后按你改的译法记（可按领域区分）。这是你明确指定的记忆，优先级最高。"
+        let field = NSTextField(string: current)
+        field.placeholderString = "正确的译法"
+        field.frame = NSRect(x: 0, y: 34, width: 300, height: 24)
+        let domainPopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+        domainPopup.addItems(withTitles: DataLayer.shared.domainNames)
+        domainPopup.selectItem(withTitle: DataLayer.shared.currentDomainName)
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 64))
+        accessory.addSubview(field)
+        accessory.addSubview(domainPopup)
+        alert.accessoryView = accessory
+        alert.addButton(withTitle: "记住这个译法")
+        alert.addButton(withTitle: "取消")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let correct = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !correct.isEmpty else { return }
+        let domain = domainPopup.titleOfSelectedItem ?? "通用"
+        DataLayer.shared.teachCorrection(original: original, wrong: current,
+                                         correct: correct, domain: domain) { ok in
+            if ok { completion(correct) }
+        }
+    }
+}
+
 final class MemoryPanelWindowController: NSWindowController,
     NSTableViewDataSource, NSTableViewDelegate {
     private let searchField = NSTextField()
@@ -18,6 +51,9 @@ final class MemoryPanelWindowController: NSWindowController,
     private let retrievalCheck = NSButton(checkboxWithTitle: "允许检索记忆",
                                           target: nil, action: nil)
     private let excludedField = NSTextField()
+    private let candidatePopup = NSPopUpButton()
+    private let candidateLabel = NSTextField(labelWithString: "待确认候选：加载中…")
+    private var candidates: [TeachCandidate] = []
     private var rows: [TermState] = []
     private var selectedTermID: String?
     private var reloadGeneration = 0
@@ -31,6 +67,7 @@ final class MemoryPanelWindowController: NSWindowController,
         self.init(window: win)
         buildUI()
         refreshSettings()
+        refreshCandidates()
         runSearch()
     }
 
@@ -66,6 +103,19 @@ final class MemoryPanelWindowController: NSWindowController,
                                            profileButton])
         quickRow.orientation = .horizontal
         quickRow.spacing = DesignSystem.space8
+
+        candidateLabel.font = DesignSystem.hintFont
+        candidateLabel.lineBreakMode = .byWordWrapping
+        candidateLabel.usesSingleLineMode = false
+        candidateLabel.cell?.wraps = true
+        let confirmCandButton = NSButton(title: "确认候选", target: self,
+                                         action: #selector(confirmCandidate))
+        let rejectCandButton = NSButton(title: "拒绝（不再提）", target: self,
+                                        action: #selector(rejectCandidate))
+        let candidateRow = NSStackView(views: [candidatePopup, confirmCandButton,
+                                               rejectCandButton])
+        candidateRow.orientation = .horizontal
+        candidateRow.spacing = DesignSystem.space8
 
         let columns: [(String, String, CGFloat)] = [
             ("lemma", "词条", 220), ("lang", "语言", 56),
@@ -121,7 +171,8 @@ final class MemoryPanelWindowController: NSWindowController,
         dangerRow.orientation = .horizontal
         dangerRow.spacing = DesignSystem.space8
 
-        let stack = NSStackView(views: [filterRow, quickRow, scroll,
+        let stack = NSStackView(views: [filterRow, quickRow, candidateLabel,
+                                        candidateRow, scroll,
                                         detailLabel, privacyRow, dangerRow])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -138,10 +189,68 @@ final class MemoryPanelWindowController: NSWindowController,
             filterRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            candidateLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            candidateRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            candidatePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
             privacyRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
             excludedField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
         ])
+    }
+
+
+    // MARK: 待确认候选（系统推断，未确认不生效；拒绝永久忽略）
+
+    private func refreshCandidates() {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            try? DataLayer.shared.memory?.generateCandidates()
+            let pending = DataLayer.shared.memory?.pendingCandidates() ?? []
+            let taught = DataLayer.shared.memory?.glossaryList(limit: 5) ?? []
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.candidates = pending
+                self.candidatePopup.removeAllItems()
+                if pending.isEmpty {
+                    self.candidatePopup.addItem(withTitle: "暂无待确认候选")
+                } else {
+                    self.candidatePopup.addItems(
+                        withTitles: pending.map { $0.summary })
+                }
+                let taughtText = taught.isEmpty ? "暂无已教译法"
+                    : taught.map { "\($0.term)→\($0.translation)"
+                        + ($0.domain.isEmpty ? "" : "(\($0.domain))") }
+                        .joined(separator: "、")
+                self.candidateLabel.stringValue =
+                    "待确认候选 \(pending.count) 条（系统根据多次查询推断，确认后才生效，拒绝后不再提）。"
+                    + "已记住的译法：\(taughtText)"
+            }
+        }
+    }
+
+    @objc private func confirmCandidate() {
+        let idx = candidatePopup.indexOfSelectedItem
+        guard idx >= 0, idx < candidates.count else { return }
+        let id = candidates[idx].id
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? DataLayer.shared.memory?.confirmCandidate(id: id)
+            DispatchQueue.main.async {
+                self?.detailLabel.stringValue = "已确认，译法已记住。"
+                self?.refreshCandidates()
+            }
+        }
+    }
+
+    @objc private func rejectCandidate() {
+        let idx = candidatePopup.indexOfSelectedItem
+        guard idx >= 0, idx < candidates.count else { return }
+        let id = candidates[idx].id
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? DataLayer.shared.memory?.rejectCandidate(id: id)
+            DispatchQueue.main.async {
+                self?.detailLabel.stringValue = "已拒绝，该词条不再提议。"
+                self?.refreshCandidates()
+            }
+        }
     }
 
     // MARK: 查询（后台执行，代次号防过期结果覆盖）

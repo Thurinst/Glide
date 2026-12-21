@@ -149,6 +149,35 @@ struct MemoryRecord {
     let confidence: Double
 }
 
+struct DomainEntry {
+    let id: String
+    let name: String
+    let isCustom: Bool
+    let enabled: Bool
+}
+
+/// 待确认候选（memory_points pending）：系统推断，未确认不生效。
+struct TeachCandidate {
+    let id: String
+    let termID: String
+    let kind: String
+    let term: String
+    let translation: String
+    let domain: String
+    let summary: String
+    let confidence: Double
+    let createdAt: Double
+}
+
+struct CorrectionEntry {
+    let id: String
+    let original: String
+    let wrong: String
+    let correct: String
+    let domain: String
+    let createdAt: Double
+}
+
 final class MemoryRepository {
     private let db: Database
     private let meta: MetaRepository
@@ -313,8 +342,21 @@ final class MemoryRepository {
         let type = r["type"]?.stringValue ?? ""
         let kind = type.hasPrefix("candidate:")
             ? String(type.dropFirst("candidate:".count)) : type
+        var content = r["summary"]?.stringValue ?? ""
+        // 译法候选确认：同时写入 glossary 生效（用户确认层），内容转可读文本
+        if kind == "term_translation",
+           let data = content.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let term = obj["term"] as? String, !term.isEmpty,
+           let translation = obj["translation"] as? String, !translation.isEmpty {
+            let domain = obj["domain"] as? String ?? ""
+            try upsertGlossary(term: term, translation: translation,
+                               domain: domain, note: "候选确认")
+            content = "\(term) → \(translation)"
+                + (domain.isEmpty ? "" : "（\(domain)）")
+        }
         _ = try addMemory(kind: kind,
-                          content: r["summary"]?.stringValue ?? "",
+                          content: content,
                           trustLevel: "user_confirmed",
                           confidence: 1,
                           sourceRef: "candidate:\(id)")
@@ -325,8 +367,214 @@ final class MemoryRepository {
             """,
             [.text(id)])
     }
-}
 
+    // MARK: - 记忆可教（总步骤 2）：领域种子 / 纠错落库 / 候选确认拒绝
+    // 规则：用户指定 > 用户确认 > 自动推断；推断候选未确认永不生效，
+    // 拒绝后永久忽略（同词条不再生成）；次数只是候选证据，不等于掌握/偏好。
+
+    /// 领域种子（幂等）：通用 + 常见专业领域。通用在 glossary 中以空 domain 存。
+    static let domainSeeds: [(id: String, name: String)] = [
+        ("general", "通用"), ("auto-ivi", "汽车 IVI"), ("auto-electronics", "汽车电子"),
+        ("software", "软件开发"), ("medical", "医学"), ("legal", "法律"),
+        ("finance", "金融"), ("academic", "学术"), ("daily", "日常口语"),
+    ]
+
+    func seedDomains() throws {
+        for seed in Self.domainSeeds {
+            _ = try db.execute(
+                "INSERT OR IGNORE INTO domains(id, name, is_custom, enabled) VALUES(?, ?, 0, 1);",
+                [.text(seed.id), .text(seed.name)])
+        }
+    }
+
+    func domains(enabledOnly: Bool = true) -> [DomainEntry] {
+        let rows = (try? db.query(
+            "SELECT * FROM domains \(enabledOnly ? "WHERE enabled = 1" : "") ORDER BY is_custom, rowid;")) ?? []
+        return rows.map {
+            DomainEntry(id: $0["id"]?.stringValue ?? "",
+                        name: $0["name"]?.stringValue ?? "",
+                        isCustom: ($0["is_custom"]?.intValue ?? 0) == 1,
+                        enabled: ($0["enabled"]?.intValue ?? 0) == 1)
+        }
+    }
+
+    /// 当前领域（用户选择，教新词时默认归属）；未选为通用。
+    var currentDomain: String {
+        get { preference("teach_domain") ?? "通用" }
+        set { try? setPreference("teach_domain", newValue) }
+    }
+
+    /// glossary 存储口径：通用 = 空 domain，其余存领域名。
+    static func glossaryDomain(_ name: String) -> String {
+        (name.isEmpty || name == "通用") ? "" : name
+    }
+
+    /// 一键纠错落库：corrections（最高优先级）+ glossary（领域译法）
+    /// + memory_records(user_specified) 三处同事务语义，版本递增使缓存失效。
+    /// 返回 false 表示原文/译法为空未写入。
+    @discardableResult
+    func teachCorrection(original: String, wrong: String, correct: String,
+                         domain: String = "通用") throws -> Bool {
+        let orig = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let corr = correct.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !orig.isEmpty, !corr.isEmpty else { return false }
+        let gDomain = Self.glossaryDomain(domain)
+        try addCorrection(original: orig, wrong: wrong, correct: corr,
+                          context: gDomain)
+        try upsertGlossary(term: orig, translation: corr, domain: gDomain,
+                           note: "用户纠错指定")
+        _ = try addMemory(
+            kind: "term_translation",
+            content: "\(orig) → \(corr)" + (gDomain.isEmpty ? "" : "（\(gDomain)）"),
+            trustLevel: "user_specified", confidence: 1,
+            sourceRef: "teach:correction")
+        return true
+    }
+
+    func glossaryList(limit: Int = 200) -> [GlossaryEntry] {
+        let rows = (try? db.query(
+            "SELECT * FROM glossary ORDER BY updated_at DESC LIMIT ?;",
+            [.int(Int64(limit))])) ?? []
+        return rows.map {
+            GlossaryEntry(id: $0["id"]?.stringValue ?? "",
+                          term: $0["term"]?.stringValue ?? "",
+                          translation: $0["translation"]?.stringValue ?? "",
+                          domain: $0["domain"]?.stringValue ?? "",
+                          priority: $0["priority"]?.intValue ?? 0,
+                          isAbbreviation: ($0["is_abbreviation"]?.intValue ?? 0) == 1)
+        }
+    }
+
+    func correctionsList(limit: Int = 200) -> [CorrectionEntry] {
+        let rows = (try? db.query(
+            "SELECT * FROM corrections ORDER BY created_at DESC LIMIT ?;",
+            [.int(Int64(limit))])) ?? []
+        return rows.map {
+            CorrectionEntry(id: $0["id"]?.stringValue ?? "",
+                            original: $0["original"]?.stringValue ?? "",
+                            wrong: $0["wrong_translation"]?.stringValue ?? "",
+                            correct: $0["correct_translation"]?.stringValue ?? "",
+                            domain: $0["context"]?.stringValue ?? "",
+                            createdAt: $0["created_at"]?.doubleValue ?? 0)
+        }
+    }
+
+    func deleteCorrection(id: String) throws {
+        _ = try db.execute("DELETE FROM corrections WHERE id = ?;", [.text(id)])
+        meta.bumpVersion("memory_version")
+    }
+
+    // MARK: 候选生成 / 确认 / 拒绝
+
+    /// 由 L1/L0 生成译法候选：同词翻译 ≥3 次、跨 ≥2 天、同一译法出现 ≥2 次
+    /// 且占该词译文事件 ≥60%，且尚无用户指定译法（glossary/corrections）。
+    /// 已有 pending/accepted/rejected 候选的词条跳过（拒绝=永久忽略）。
+    /// 单次最多生成 limit 条（限频防打扰）。返回新生成条数。
+    @discardableResult
+    func generateCandidates(limit: Int = 5) throws -> Int {
+        let terms = try db.query(
+            """
+            SELECT term_id, lemma, lang FROM term_state
+            WHERE translate_count >= 3 AND distinct_days >= 2 AND kind IN ('word','phrase')
+            ORDER BY translate_count DESC LIMIT 100;
+            """)
+        var created = 0
+        for row in terms {
+            if created >= limit { break }
+            let termID = row["term_id"]?.stringValue ?? ""
+            let lemma = row["lemma"]?.stringValue ?? ""
+            guard !termID.isEmpty, !lemma.isEmpty else { continue }
+            let existing = try db.query(
+                "SELECT memory_id FROM memory_points WHERE term_id = ? AND type = 'candidate:term_translation' LIMIT 1;",
+                [.text(termID)])
+            guard existing.isEmpty else { continue }
+            // 已有用户指定/纠错：不再提议
+            let taught = try db.query(
+                """
+                SELECT id FROM glossary WHERE lower(term) = ? LIMIT 1;
+                """, [.text(lemma)])
+            guard taught.isEmpty else { continue }
+            let corrected = try db.query(
+                "SELECT id FROM corrections WHERE lower(original) = ? LIMIT 1;",
+                [.text(lemma)])
+            guard corrected.isEmpty else { continue }
+            // 译法一致性：该词翻译事件的译文分布
+            let dist = try db.query(
+                """
+                SELECT translation_text, COUNT(*) AS c FROM behavior_events
+                WHERE term_id = ? AND action = 'translate' AND translation_text != ''
+                GROUP BY translation_text ORDER BY c DESC;
+                """, [.text(termID)])
+            let total = dist.reduce(Int64(0)) { $0 + ($1["c"]?.intValue ?? 0) }
+            guard let top = dist.first,
+                  let translation = top["translation_text"]?.stringValue,
+                  !translation.isEmpty else { continue }
+            let topCount = top["c"]?.intValue ?? 0
+            guard topCount >= 2, total > 0,
+                  Double(topCount) / Double(total) >= 0.6 else { continue }
+            let payload: [String: Any] = ["term": lemma,
+                                          "translation": translation,
+                                          "domain": ""]
+            let summary = (try? JSONSerialization.data(withJSONObject: payload))
+                .flatMap { String(data: $0, encoding: .utf8) } ?? lemma
+            let id = newID()
+            _ = try db.execute(
+                """
+                INSERT INTO memory_points
+                (memory_id, term_id, type, summary, evidence_event_ids, confidence,
+                 epistemic_status, status, created_at)
+                VALUES(?, ?, 'candidate:term_translation', ?, '[]', ?,
+                       'system_inference', 'pending', ?);
+                """,
+                [.text(id), .text(termID), .text(summary),
+                 .double(min(0.85, Double(topCount) / Double(total))),
+                 .double(now())])
+            created += 1
+        }
+        return created
+    }
+
+    func pendingCandidates(limit: Int = 50) -> [TeachCandidate] {
+        let rows = (try? db.query(
+            """
+            SELECT * FROM memory_points WHERE status = 'pending'
+            ORDER BY created_at DESC LIMIT ?;
+            """, [.int(Int64(limit))])) ?? []
+        return rows.map { r in
+            let summary = r["summary"]?.stringValue ?? ""
+            var term = "", translation = "", domain = ""
+            if let data = summary.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                term = obj["term"] as? String ?? ""
+                translation = obj["translation"] as? String ?? ""
+                domain = obj["domain"] as? String ?? ""
+            }
+            let type = r["type"]?.stringValue ?? ""
+            return TeachCandidate(
+                id: r["memory_id"]?.stringValue ?? "",
+                termID: r["term_id"]?.stringValue ?? "",
+                kind: type.hasPrefix("candidate:")
+                    ? String(type.dropFirst("candidate:".count)) : type,
+                term: term, translation: translation, domain: domain,
+                summary: term.isEmpty ? summary
+                    : "「\(term)」常译为「\(translation)」"
+                        + (domain.isEmpty ? "" : "（\(domain)）")
+                        + "，设为默认译法？",
+                confidence: r["confidence"]?.doubleValue ?? 0,
+                createdAt: r["created_at"]?.doubleValue ?? 0)
+        }
+    }
+
+    /// 拒绝候选：标 rejected 永久忽略，同词条不再生成。
+    func rejectCandidate(id: String) throws {
+        _ = try db.execute(
+            """
+            UPDATE memory_points SET status = 'rejected',
+                epistemic_status = 'user_rejected' WHERE memory_id = ?;
+            """, [.text(id)])
+        meta.bumpVersion("memory_version")
+    }
+}
 // MARK: - 历史导入（旧 history.json 兼容）
 
 final class HistoryRepository {
