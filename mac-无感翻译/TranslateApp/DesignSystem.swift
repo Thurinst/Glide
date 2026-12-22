@@ -40,43 +40,6 @@ enum DesignSystem {
     static let fieldRadius: CGFloat = 8
 
     // MARK: 字体（SF 系统字体，字号 + 字重一起定）
-    static func pageTitle(_ title: String) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 24, weight: .bold)
-        label.textColor = text
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }
-    static func pageDescription(_ title: String) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 13.5)
-        label.textColor = secondaryText
-        label.lineBreakMode = .byWordWrapping
-        label.usesSingleLineMode = false
-        label.cell?.wraps = true
-        label.maximumNumberOfLines = 0
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        return label
-    }
-    /// 原型 .card：14pt 圆角、1pt 边框、18/20 内边距。
-    static func card(_ content: NSView) -> NSView {
-        let box = NSView(); box.wantsLayer = true
-        box.layer?.backgroundColor = fieldBackground.cgColor
-        box.layer?.borderColor = separator.cgColor
-        box.layer?.borderWidth = 1
-        box.layer?.cornerRadius = 14
-        box.translatesAutoresizingMaskIntoConstraints = false
-        content.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: box.topAnchor, constant: 18),
-            content.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 20),
-            content.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -20),
-            content.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -18),
-        ])
-        return box
-    }
     /// 侧边栏分区标题，如「历史记录」：13pt 半粗
     static var sidebarTitleFont: NSFont { .systemFont(ofSize: 13, weight: .semibold) }
     /// 输入区上方的字段标签，如「原文」「译文」「其他引擎」：11pt 半粗，次要色
