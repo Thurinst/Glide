@@ -40,6 +40,10 @@ jobs:
             TranslateApp/Data/StatisticsService.swift \
             TranslateApp/Data/MemoryService.swift \
           TranslateApp/Data/MemoryMarkdown.swift \
+              TranslateApp/Data/MemoryInjection.swift \
+            TranslateApp/Data/UILogic.swift \
+            TranslateApp/DeleteGuardUI.swift \
+            TranslateApp/SoulIdentityViews.swift \
             TranslateApp/MemoryPanelWindow.swift \
           TranslateApp/InteractionSafety.swift \
             TranslateApp/StatisticsWindow.swift \
