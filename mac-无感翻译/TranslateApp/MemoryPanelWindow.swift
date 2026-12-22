@@ -164,7 +164,7 @@ final class MemoryPanelWindowController: NSWindowController,
         privacyRow.orientation = .horizontal
         privacyRow.spacing = DesignSystem.space8
 
-        // 删除入口统一红色+锁定+置换确认（§4.8），无未锁定后门
+        // 删除入口统一红色，点击后弹确认框
         let deleteTermButton = GuardedDeleteButton(title: "删除选中词条")
         deleteTermButton.onConfirm = { [weak self] in
             self?.deleteSelectedTerm()
@@ -196,17 +196,9 @@ final class MemoryPanelWindowController: NSWindowController,
         dangerRow.orientation = .horizontal
         dangerRow.spacing = DesignSystem.space8
 
-        let pageTitle = NSTextField(labelWithString: "我的记忆")
-        pageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
-        pageTitle.translatesAutoresizingMaskIntoConstraints = false
-        let pageHint = NSTextField(labelWithString:
+        let pageTitle = DesignSystem.pageTitle("我的记忆")
+        let pageHint = DesignSystem.pageDescription(
             "Wuglow 了解你什么：待确认候选确认后才生效，词条次数只是行为事实，不代表掌握程度。")
-        pageHint.font = DesignSystem.hintFont
-        pageHint.textColor = DesignSystem.secondaryText
-        pageHint.lineBreakMode = .byWordWrapping
-        pageHint.usesSingleLineMode = false
-        pageHint.cell?.wraps = true
-        pageHint.translatesAutoresizingMaskIntoConstraints = false
         let stack = NSStackView(views: [pageTitle, pageHint, filterRow,
                                         quickRow, candidateLabel,
                                         candidateRow, scroll,
@@ -218,13 +210,13 @@ final class MemoryPanelWindowController: NSWindowController,
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor,
-                                       constant: DesignSystem.space16),
+                                       constant: 26),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor,
-                                           constant: DesignSystem.space16),
+                                           constant: 30),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor,
-                                            constant: -DesignSystem.space16),
+                                            constant: -30),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
-                                          constant: -DesignSystem.space16),
+                                          constant: -30),
             pageHint.widthAnchor.constraint(equalTo: stack.widthAnchor),
             filterRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -233,6 +225,8 @@ final class MemoryPanelWindowController: NSWindowController,
             candidateRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             candidatePopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
             privacyRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            quickRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            dangerRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
             excludedField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
         ])

@@ -14,7 +14,7 @@ private func pageTitle(_ text: String, symbol: String) -> NSView {
     icon.translatesAutoresizingMaskIntoConstraints = false
     icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
     let label = NSTextField(labelWithString: text)
-    label.font = .systemFont(ofSize: 20, weight: .semibold)
+    label.font = .systemFont(ofSize: 24, weight: .bold)
     label.translatesAutoresizingMaskIntoConstraints = false
     let row = NSStackView(views: [icon, label])
     row.orientation = .horizontal
@@ -54,7 +54,7 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
     body.alignment = .leading
     body.spacing = DesignSystem.space12
     body.translatesAutoresizingMaskIntoConstraints = false
-    let doc = NSView()
+    let doc = DesignSystem.FlippedDocumentView()
     doc.translatesAutoresizingMaskIntoConstraints = false
     doc.addSubview(body)
     scroll.documentView = doc
@@ -62,12 +62,12 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
     container.addSubview(scroll)
     NSLayoutConstraint.activate([
         title.topAnchor.constraint(equalTo: container.topAnchor,
-                                   constant: DesignSystem.space20),
+                                   constant: 26),
         title.leadingAnchor.constraint(equalTo: container.leadingAnchor,
-                                       constant: DesignSystem.space24),
+                                       constant: 30),
         title.trailingAnchor.constraint(
             lessThanOrEqualTo: container.trailingAnchor,
-            constant: -DesignSystem.space24),
+            constant: -30),
         scroll.topAnchor.constraint(equalTo: title.bottomAnchor,
                                     constant: DesignSystem.space16),
         scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -75,12 +75,13 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
         scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         body.topAnchor.constraint(equalTo: doc.topAnchor),
         body.leadingAnchor.constraint(equalTo: doc.leadingAnchor,
-                                      constant: DesignSystem.space24),
+                                      constant: 30),
         body.trailingAnchor.constraint(equalTo: doc.trailingAnchor,
-                                       constant: -DesignSystem.space24),
+                                       constant: -30),
         body.bottomAnchor.constraint(equalTo: doc.bottomAnchor,
                                      constant: -DesignSystem.space20),
         doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
+        doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.heightAnchor),
     ])
     for view in body.arrangedSubviews where view is NSTextField {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
@@ -233,8 +234,8 @@ final class IdentityPageView: NSView {
             labelWithString: "\(ProductIdentity.nameZH) \(ProductIdentity.nameEN)")
         nameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
         nameLabel.translatesAutoresizingMaskIntoConstraints = false
-        let versionTap = VersionTapView()
-        let headText = NSStackView(views: [nameLabel, versionTap])
+        let versionLabel = VersionLabelView()
+        let headText = NSStackView(views: [nameLabel, versionLabel])
         headText.orientation = .vertical
         headText.alignment = .leading
         headText.spacing = DesignSystem.space4
@@ -244,19 +245,6 @@ final class IdentityPageView: NSView {
         header.alignment = .centerY
         header.spacing = DesignSystem.space16
         header.translatesAutoresizingMaskIntoConstraints = false
-
-        let updateBtn = NSButton(title: "检查更新…", target: self,
-                                 action: #selector(checkForUpdates))
-        updateBtn.bezelStyle = .rounded
-        updateBtn.translatesAutoresizingMaskIntoConstraints = false
-        let permBtn = NSButton(title: "检查辅助功能权限…", target: self,
-                               action: #selector(checkPermission))
-        permBtn.bezelStyle = .rounded
-        permBtn.translatesAutoresizingMaskIntoConstraints = false
-        let buttons = NSStackView(views: [updateBtn, permBtn])
-        buttons.orientation = .horizontal
-        buttons.spacing = DesignSystem.space8
-        buttons.translatesAutoresizingMaskIntoConstraints = false
 
         let body = NSStackView(views: [
             header,
@@ -269,15 +257,15 @@ final class IdentityPageView: NSView {
             wrappingLabel(ProductIdentity.summary,
                           font: DesignSystem.secondaryButtonFont,
                           color: DesignSystem.text),
-            DesignSystem.sidebarTitle("产品边界"),
+            DesignSystem.sidebarTitle("它是什么 / 它不是什么"),
             wrappingLabel(
                 "• 身份（Identity）：Wuglow 是谁——本页只读展示。\n"
                 + "• 灵魂（Soul）：Wuglow 如何工作——稳定规则与你的偏好。\n"
                 + "• 记忆（Memory）：Wuglow 了解你什么——你的数据资产，可改可删。\n"
-                + "• 统计只记录做过什么、多少次，不冒充记忆。",
+                + "• 统计只记录做过什么、多少次，不冒充记忆。\n"
+                + "• 它不是聊天人设，也不替你决定；推断永远标注为推断，未确认不生效。",
                 font: DesignSystem.secondaryButtonFont,
                 color: DesignSystem.text),
-            buttons,
         ])
         let page = scrollingPage(
             title: pageTitle(SidebarPage.identity.title,
@@ -292,15 +280,4 @@ final class IdentityPageView: NSView {
         ])
     }
 
-    @objc private func checkForUpdates() {
-        AppUpdater.shared.checkForUpdates()
-    }
-
-    @objc private func checkPermission() {
-        let ok = SelectionMonitor.checkAccessibilityPermission()
-        let alert = NSAlert()
-        alert.messageText = ok ? "辅助功能权限已开启 ✓"
-            : "请在 系统设置 → 隐私与安全性 → 辅助功能 里勾选本 App"
-        alert.runModal()
-    }
 }

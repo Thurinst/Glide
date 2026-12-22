@@ -1218,21 +1218,14 @@ do {
 } catch { check(false, "inject threw: \(error)") }
 
 
-// UI 重构纯逻辑（删除锁/动态语音/下钻/Soul/侧边栏）
+// UI 重构纯逻辑（删除确认/动态语音/下钻/Soul/侧边栏）
 do {
-    var lock = DeleteLock()
-    check(!lock.isUnlocked, "ui delete locked by default")
-    for i in 1...6 {
-        check(lock.tapVersion() == .progress(remaining: 7 - i),
-              "ui delete tap progress \(i)")
-    }
-    check(lock.tapVersion() == .unlocked && lock.isUnlocked,
-          "ui delete unlocks at 7 taps")
-    check(lock.tapVersion() == .alreadyUnlocked,
-          "ui delete stays unlocked this run")
-    lock.relock()
-    check(!lock.isUnlocked && lock.tapCount == 0,
-          "ui delete relock resets (not persisted)")
+    check(DeleteConfirmation.message(for: "删除").contains("无法恢复"),
+          "ui delete uses confirmation message")
+    check(DeleteConfirmation.message(for: "清空").contains("收藏"),
+          "ui clear confirmation explains favorites kept")
+    check(DeleteConfirmation.message(for: "清空全部记忆").contains("全部记忆"),
+          "ui memory clear confirmation is specific")
 
     check(SpeechEngineAvailability.availableProviders(
         resolvedDeepSeekKey: "") == [.system],

@@ -198,10 +198,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         sidebarView.addSubview(historyStack)
         sidebarView.addSubview(historyEmptyView)
         NSLayoutConstraint.activate([
-            historyStack.topAnchor.constraint(equalTo: sidebarView.topAnchor, constant: DesignSystem.space12),
-            historyStack.leadingAnchor.constraint(equalTo: sidebarView.leadingAnchor, constant: DesignSystem.space12),
-            historyStack.trailingAnchor.constraint(equalTo: sidebarView.trailingAnchor, constant: -DesignSystem.space12),
-            historyStack.bottomAnchor.constraint(equalTo: sidebarView.bottomAnchor, constant: -DesignSystem.space12),
+            historyStack.topAnchor.constraint(equalTo: sidebarView.topAnchor, constant: 14),
+            historyStack.leadingAnchor.constraint(equalTo: sidebarView.leadingAnchor, constant: 14),
+            historyStack.trailingAnchor.constraint(equalTo: sidebarView.trailingAnchor, constant: -14),
+            historyStack.bottomAnchor.constraint(equalTo: sidebarView.bottomAnchor, constant: -14),
             historyTitleRow.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
             searchField.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
             tableScroll.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
@@ -386,9 +386,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             divider.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
             divider.leadingAnchor.constraint(equalTo: sidebarView.trailingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
-            mainStack.topAnchor.constraint(equalTo: translatePage.topAnchor, constant: DesignSystem.space20),
-            mainStack.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: DesignSystem.space20),
-            mainStack.trailingAnchor.constraint(equalTo: translatePage.trailingAnchor, constant: -DesignSystem.space20),
+            mainStack.topAnchor.constraint(equalTo: translatePage.topAnchor, constant: 26),
+            mainStack.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 30),
+            mainStack.trailingAnchor.constraint(equalTo: translatePage.trailingAnchor, constant: -30),
             mainStack.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor, constant: -DesignSystem.space16),
             // 全宽元素：输入/输出区、分隔线、对照文字、操作行、状态行撑满工作台宽度
             langRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
@@ -468,7 +468,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             button.toolTip = page.title
             button.translatesAutoresizingMaskIntoConstraints = false
             button.heightAnchor.constraint(
-                equalToConstant: 32).isActive = true
+                equalToConstant: 36).isActive = true
             navButtons[page] = button
             navViews.append(button)
         }
@@ -568,10 +568,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private func updateNavSelection() {
         for (page, button) in navButtons {
             let selected = page == currentPage
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 8
+            button.layer?.backgroundColor = selected
+                ? DesignSystem.accent.cgColor : NSColor.clear.cgColor
             button.contentTintColor = selected
-                ? DesignSystem.accent : DesignSystem.secondaryText
+                ? .white : DesignSystem.text
             button.font = .systemFont(
-                ofSize: 13, weight: selected ? .semibold : .regular)
+                ofSize: 13.5, weight: selected ? .semibold : .regular)
         }
         window?.title = currentPage == .translate
             ? "无感翻译" : "无感翻译 — \(currentPage.title)"
@@ -609,9 +613,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             }
             embeddedPages[page] = view
             // 统计/记忆/设置根视图需要内距；灵魂/身份页自带内距
-            let inset: CGFloat = (page == .statistics
-                || page == .memory || page == .settings)
-                ? DesignSystem.space16 : 0
+            let inset: CGFloat = 0
             pinPage(view, inset: inset)
         }
         embeddedPages[page]?.isHidden = false

@@ -169,7 +169,7 @@ final class SettingsWindowController: NSWindowController {
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
-        let doc = NSView()
+        let doc = DesignSystem.FlippedDocumentView()
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
         scroll.documentView = doc
@@ -179,15 +179,19 @@ final class SettingsWindowController: NSWindowController {
             scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -16),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 18),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -20),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -18),
             doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
+            doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.heightAnchor),
         ])
         // 说明文字（hint 等 NSTextField）宽度钉满内容区，超长自动换行，不再一行溢出
-        for view in views where view is NSTextField {
-            view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        for view in views {
+            // 原型卡片内行项目满宽左对齐；短内容也不靠左下漂移
+            if view is NSTextField || view is NSStackView {
+                view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            }
         }
         let item = NSTabViewItem(identifier: label)
         item.label = label
@@ -341,8 +345,8 @@ final class SettingsWindowController: NSWindowController {
         let versionText = (buildVersion.isEmpty || buildVersion == shortVersion)
             ? "版本 \(shortVersion)" : "版本 \(shortVersion)（\(buildVersion)）"
         _ = versionText
-        // 版本号连点 7 次解锁删除（§4.8，与产品身份页共用同一锁）
-        let versionLabel = VersionTapView()
+        // 版本号只读展示
+        let versionLabel = VersionLabelView()
         let authorLabel = NSTextField(labelWithString: "作者：Pudding")
         authorLabel.font = .systemFont(ofSize: 13)
         authorLabel.textColor = .secondaryLabelColor
@@ -376,22 +380,31 @@ final class SettingsWindowController: NSWindowController {
         let saveBtn = NSButton(title: "保存", target: self, action: #selector(saveAll))
         saveBtn.bezelStyle = .rounded
         saveBtn.keyEquivalent = "\r"
-        let buttonRow = NSStackView(views: [saveBtn])
+        let saveSpacer = NSView()
+        saveSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let buttonRow = NSStackView(views: [saveSpacer, saveBtn])
         buttonRow.orientation = .horizontal
         buttonRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let root = NSStackView(views: [tabView, buttonRow])
+        let pageTitle = DesignSystem.pageTitle("设置")
+        let pageDesc = DesignSystem.pageDescription("通用、翻译服务、快捷键与关于；所有内容从页面顶部开始排布。")
+        let root = NSStackView(views: [pageTitle, pageDesc, tabView, buttonRow])
         root.orientation = .vertical
-        root.alignment = .trailing
+        root.alignment = .leading
         root.spacing = 12
+        root.setCustomSpacing(4, after: pageTitle)
+        root.setCustomSpacing(16, after: pageDesc)
+        tabView.setContentHuggingPriority(.defaultLow, for: .vertical)
         root.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(root)
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
-            root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
-            root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 26),
+            root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 30),
+            root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -30),
+            root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
             tabView.widthAnchor.constraint(equalTo: root.widthAnchor),
+            pageDesc.widthAnchor.constraint(equalTo: root.widthAnchor),
+            buttonRow.widthAnchor.constraint(equalTo: root.widthAnchor),
         ])
         rootView = root
     }

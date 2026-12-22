@@ -1,7 +1,7 @@
 import Foundation
 
 /// UI 重构的纯逻辑层（Foundation only，可单测）：
-/// 删除防误操作状态机、朗读引擎按已添加 API 动态出现判定、
+/// 删除确认文案、朗读引擎按已添加 API 动态出现判定、
 /// 统计下钻映射、侧边栏页面定义、Soul 可调偏好模型。
 /// 表现层（AppKit）只渲染这里的状态，不另发明规则。
 
@@ -40,7 +40,7 @@ enum SidebarPage: String, CaseIterable {
 
     /// 窄窗侧边栏收为图标栏的宽度阈值（窗口宽小于此值只显图标）
     static let collapseWindowWidth: CGFloat = 920
-    static let expandedWidth: CGFloat = 196
+    static let expandedWidth: CGFloat = 216
     static let collapsedWidth: CGFloat = 56
 
     static func sidebarWidth(windowWidth: CGFloat) -> CGFloat {
@@ -48,66 +48,19 @@ enum SidebarPage: String, CaseIterable {
     }
 }
 
-// MARK: 删除防误操作（UI_DESIGN §4.8，用户定版）
+// MARK: 删除确认
 
-/// 删除锁：默认锁定；关于/身份页连点版本号 7 次解锁；
-/// 仅本次运行有效（内存状态，不持久化）；防误操作，不是认证。
-struct DeleteLock {
-    static let requiredTaps = 7
-    /// 置换确认无操作自动恢复秒数
-    static let confirmTimeout: TimeInterval = 6
-    /// 锁定提示置换显示秒数
-    static let lockedHintDuration: TimeInterval = 2.4
-
-    private(set) var isUnlocked = false
-    private(set) var tapCount = 0
-
-    enum TapResult: Equatable {
-        case progress(remaining: Int)
-        case unlocked
-        case alreadyUnlocked
-    }
-
-    mutating func tapVersion() -> TapResult {
-        if isUnlocked { return .alreadyUnlocked }
-        tapCount += 1
-        if tapCount >= Self.requiredTaps {
-            isUnlocked = true
-            tapCount = 0
-            return .unlocked
+/// 删除只用确认弹窗防误操作，不再显示锁、不要求连点版本号解锁。
+enum DeleteConfirmation {
+    static func message(for title: String) -> String {
+        switch title {
+        case "删除": return "确定删除这条历史记录吗？删除后无法恢复。"
+        case "清空": return "确定清空全部历史记录吗？收藏的生词会保留。"
+        case "删除选中词条": return "确定删除选中词条及其全部记录吗？删除后无法恢复。"
+        case "删除历史": return "确定删除事件日志与翻译历史吗？词条聚合会保留。"
+        case "清空全部记忆": return "确定清空全部记忆吗？删除后无法恢复。"
+        default: return "确定执行「\(title)」吗？删除后无法恢复。"
         }
-        return .progress(remaining: Self.requiredTaps - tapCount)
-    }
-
-    /// 退出/重锁（不持久化，进程重启天然回到锁定）
-    mutating func relock() {
-        isUnlocked = false
-        tapCount = 0
-    }
-
-    var statusText: String {
-        isUnlocked ? "删除功能已解锁（本次运行有效）"
-                   : "删除功能已锁定：连点版本号 \(Self.requiredTaps) 次解锁"
-    }
-}
-
-/// 全局共享删除锁（记忆页/设置页/历史/身份页共用同一状态，无后门）
-final class DeleteLockStore {
-    static let shared = DeleteLockStore()
-    private(set) var lock = DeleteLock()
-    static let didChangeNotification =
-        Notification.Name("com.pudding.wuganfanyi.deleteLockDidChange")
-
-    private init() {}
-
-    var isUnlocked: Bool { lock.isUnlocked }
-
-    @discardableResult
-    func tapVersion() -> DeleteLock.TapResult {
-        let result = lock.tapVersion()
-        NotificationCenter.default.post(
-            name: Self.didChangeNotification, object: nil)
-        return result
     }
 }
 

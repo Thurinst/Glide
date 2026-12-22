@@ -105,7 +105,7 @@ final class StatisticsWindowController: NSWindowController,
         let cardRow = NSStackView(views: cardStacks)
         cardRow.orientation = .horizontal
         cardRow.distribution = .fillEqually
-        cardRow.spacing = DesignSystem.space12
+        cardRow.spacing = 14
         cardRow.translatesAutoresizingMaskIntoConstraints = false
 
         distributionLabel.font = DesignSystem.secondaryButtonFont
@@ -159,12 +159,11 @@ final class StatisticsWindowController: NSWindowController,
         footnoteLabel.cell?.wraps = true
         footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = NSTextField(labelWithString: "使用统计")
-        title.font = .systemFont(ofSize: 20, weight: .semibold)
-        title.translatesAutoresizingMaskIntoConstraints = false
+        let title = DesignSystem.pageTitle("使用统计")
+        let desc = DesignSystem.pageDescription("只记录你做过什么、多少次；点指标卡查看同一时间窗的明细，不推断掌握程度。")
 
         let stack = NSStackView(views: [
-            title, rangeControl, cardRow, distributionLabel,
+            title, desc, rangeControl, cardRow, distributionLabel,
             drilldownTitleLabel, drilldownNoteLabel, tableScroll,
             emptyLabel, footnoteLabel,
         ])
@@ -175,14 +174,15 @@ final class StatisticsWindowController: NSWindowController,
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: content.topAnchor,
-                                       constant: DesignSystem.space20),
+                                       constant: 26),
             stack.leadingAnchor.constraint(equalTo: content.leadingAnchor,
-                                           constant: DesignSystem.space24),
+                                           constant: 30),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor,
-                                            constant: -DesignSystem.space24),
+                                            constant: -30),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
                                           constant: -DesignSystem.space16),
             cardRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            desc.widthAnchor.constraint(equalTo: stack.widthAnchor),
             distributionLabel.widthAnchor.constraint(
                 equalTo: stack.widthAnchor),
             drilldownNoteLabel.widthAnchor.constraint(
