@@ -84,3 +84,7 @@ build.sh                  一键编译成 .app
 - 设置页：通用 / 翻译服务 / 快捷键 / 关于 四个标签页，开机自启（SMAppService）、自动发音。
 - 图标：`IconB64/` 里 10 张 PNG 的 base64 文本，Xcode 构建时由“Decode App Icons”脚本阶段解码进 `Assets.xcassets/AppIcon.appiconset/`，不再靠下载链接。
 - 编译：Xcode 工程直接 Run，或 `./build.sh`（已含新文件与 Vision / ServiceManagement 框架）。
+
+## 2.3.0 开发中（未发布）
+- 个人记忆可教、可用：用户纠错与确认术语会参与后续翻译，并可查看「为什么这样译」；未确认候选不注入。
+- 主窗口重构为侧边栏：翻译、使用统计、AI 个性化（我的记忆 / Wuglow 的灵魂 / 产品身份）与设置；长列表在窗口内滚动并随窗口缩放自适应。
