@@ -251,3 +251,18 @@ Repository 死代码（生产零调用者，仅测试）：`LexiconRepository.en
 
 
 > 路线更新（2026-12-22）：当前五阶段第 4 步 UI 修复；前三步 CI 通过、真机未完整验收；AI 辅助/MCP/同步不纳入 2.3.0。详见 `docs/PRODUCT_ROADMAP_2026-12-22.md`，停等用户确认。
+
+
+## 架构标准化证据附录（2026-12-22）
+
+|职责|现有证据|结论|
+|---|---|---|
+|Runtime|DataLayer.swift: DataLayer/recordTranslationSuccess/memoryContext/teachCorrection|编排雏形，不另建|
+|Core|MemoryService.swift: MemoryService/MemorySettings/MemoryQueryService；Repositories.swift: MemoryRepository|校验/生命周期需统一字段|
+|Local Engine|EventCollector.record；MemoryService.recomputeAllTerms/deleteTerm；MemoryRepository.generateCandidates/confirmCandidate/rejectCandidate|已接通主体|
+|Retrieval|MemoryInjection.swift: MemoryContext/MemoryInjection；DataLayer.memoryContext|结构化注入已接通，真机未完整验|
+|AI Engine|无生产类/开关/队列|未实现，默认关设计|
+|Schema|Schema.swift: behavior_events/term_state/memory_points/glossary/corrections/memory_candidates/user_preferences/domains/translation_cache|复用，不另建库；统一证据/失效字段有缺口|
+|Soul/Identity|UILogic.swift: SoulRules/SoulPreferences/ProductIdentity；SoulIdentityViews.swift|独立页面，Soul 注入未完整|
+
+规范文件：MEMORY_PRINCIPLES/DATA_SPEC/LIFECYCLE/LOCAL_MEMORY_ENGINE/AI_MEMORY_ENGINE/RETRIEVAL_SPEC/PRIVACY_SPEC/SOUL_IDENTITY_SPEC/EVALUATION。结论：与 MEMORY V2 无实质冲突；不重复数据库/Markdown，AI/MCP/同步/向量不纳入 2.3.0。
