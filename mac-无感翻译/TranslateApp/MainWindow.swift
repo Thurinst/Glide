@@ -38,9 +38,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private var historyFavButton: NSButton!
     private var historySpeakButton: NSButton!
     private var historyCopyButton: NSButton!
-    private var historyDeleteButton: NSButton!
+    private var historyDeleteButton: GuardedDeleteButton!
     private var historyExportButton: NSButton!
-    private var historyClearButton: NSButton!
+    private var historyClearButton: GuardedDeleteButton!
     /// 加载指示：翻译进行中才显示，平时隐藏
     private let translateSpinner = NSProgressIndicator()
     /// 历史空状态占位（图标 + 标题 + 副标题），覆盖在列表区中央，无记录时显示
@@ -60,6 +60,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private var isTranslating = false
     private var statisticsWC: StatisticsWindowController?
     private var memoryWC: MemoryPanelWindowController?
+    private var settingsWC: SettingsWindowController?
+    // 侧边栏壳（UI 重构）：导航 + 页面容器，翻译页为原历史+工作台
+    private var currentPage: SidebarPage = .translate
+    private var pageContainer = NSView()
+    private var translatePage = NSView()
+    private var navButtons: [SidebarPage: NSButton] = [:]
+    private var navLabels: [NSTextField] = []
+    private var navSidebarWidth: NSLayoutConstraint?
+    private var embeddedPages: [SidebarPage: NSView] = [:]
 
     /// 历史记录时间格式，如 12-08 23:25
     private static let historyTimeFormatter: DateFormatter = {
@@ -69,11 +78,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     }()
 
     convenience init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 680),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
         win.title = "无感翻译"
-        win.minSize = NSSize(width: 800, height: 520)
+        win.minSize = NSSize(width: 760, height: 520)
         win.center()
         self.init(window: win)
         buildUI()
@@ -161,9 +170,17 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyFavButton = DesignSystem.labeledIconButton(symbol: "star", title: "收藏", tooltip: "收藏", target: self, action: #selector(toggleFavoriteSelected))
         historySpeakButton = DesignSystem.labeledIconButton(symbol: "speaker.wave.2", title: "朗读", tooltip: "朗读", target: self, action: #selector(speakSelectedHistory))
         historyCopyButton = DesignSystem.labeledIconButton(symbol: "doc.on.doc", title: "复制", tooltip: "复制", target: self, action: #selector(copySelectedHistory))
-        historyDeleteButton = DesignSystem.labeledIconButton(symbol: "trash", title: "删除", tooltip: "删除", target: self, action: #selector(deleteSelected))
+        historyDeleteButton = GuardedDeleteButton(title: "删除", symbol: "trash", compact: true)
+        historyDeleteButton.onConfirm = { [weak self] in self?.deleteSelected() }
+        historyDeleteButton.onStateHint = { [weak self] hint in
+            self?.setStatus(hint, isError: true)
+        }
         historyExportButton = DesignSystem.labeledIconButton(symbol: "square.and.arrow.up", title: "导出", tooltip: "导出", target: self, action: #selector(showExportMenu(_:)))
-        historyClearButton = DesignSystem.labeledIconButton(symbol: "xmark.circle", title: "清空", tooltip: "清空", target: self, action: #selector(clearHistory))
+        historyClearButton = GuardedDeleteButton(title: "清空", symbol: "xmark.circle", compact: true)
+        historyClearButton.onConfirm = { [weak self] in self?.clearHistory() }
+        historyClearButton.onStateHint = { [weak self] hint in
+            self?.setStatus(hint, isError: true)
+        }
         let historyToolbar = NSStackView(views: [historyFavButton, historySpeakButton, historyCopyButton, historyDeleteButton, historyExportButton, historyClearButton])
         historyToolbar.orientation = .horizontal
         historyToolbar.alignment = .centerY
@@ -352,28 +369,27 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         mainStack.setCustomSpacing(DesignSystem.space12, after: alternatesLabel)
         mainStack.setCustomSpacing(DesignSystem.space8, after: actionRow)
 
-        // 根布局（不用横向 stack，直接约束，精确控制）：
-        // 侧边栏贴满左、上、下三条边；分隔线 1pt；工作台左右各留 20pt、上 20pt、下 16pt
+        // 翻译页：历史侧栏 + 分隔线 + 工作台（原布局整体保留）
         let divider = NSBox()
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
-
-        content.addSubview(sidebarView)
-        content.addSubview(divider)
-        content.addSubview(mainStack)
+        translatePage.translatesAutoresizingMaskIntoConstraints = false
+        translatePage.addSubview(sidebarView)
+        translatePage.addSubview(divider)
+        translatePage.addSubview(mainStack)
         NSLayoutConstraint.activate([
-            sidebarView.topAnchor.constraint(equalTo: content.topAnchor),
-            sidebarView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            sidebarView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            sidebarView.topAnchor.constraint(equalTo: translatePage.topAnchor),
+            sidebarView.leadingAnchor.constraint(equalTo: translatePage.leadingAnchor),
+            sidebarView.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
             sidebarView.widthAnchor.constraint(equalToConstant: DesignSystem.sidebarWidth),
-            divider.topAnchor.constraint(equalTo: content.topAnchor),
-            divider.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            divider.topAnchor.constraint(equalTo: translatePage.topAnchor),
+            divider.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
             divider.leadingAnchor.constraint(equalTo: sidebarView.trailingAnchor),
             divider.widthAnchor.constraint(equalToConstant: 1),
-            mainStack.topAnchor.constraint(equalTo: content.topAnchor, constant: DesignSystem.space20),
+            mainStack.topAnchor.constraint(equalTo: translatePage.topAnchor, constant: DesignSystem.space20),
             mainStack.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: DesignSystem.space20),
-            mainStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -DesignSystem.space20),
-            mainStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -DesignSystem.space16),
+            mainStack.trailingAnchor.constraint(equalTo: translatePage.trailingAnchor, constant: -DesignSystem.space20),
+            mainStack.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor, constant: -DesignSystem.space16),
             // 全宽元素：输入/输出区、分隔线、对照文字、操作行、状态行撑满工作台宽度
             langRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             inputScroll.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
@@ -388,20 +404,225 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         ])
         outputScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
 
+        buildShell(content: content)
+
         // 历史记录变化（划词新增 / 清空 / 收藏 / 删除）后实时刷新列表
         NotificationCenter.default.addObserver(self, selector: #selector(historyStoreDidChange), name: HistoryStore.didChangeNotification, object: nil)
     }
 
-    @objc private func openStatistics() {
-        if statisticsWC == nil { statisticsWC = StatisticsWindowController() }
-        statisticsWC?.showWindow(nil)
+    @objc private func openStatistics() { showPage(.statistics) }
+
+    @objc private func openMemoryPanel() { showPage(.memory) }
+
+    /// 供 AppDelegate 菜单调用：打开主窗口并切到指定页
+    func openPage(_ page: SidebarPage) {
+        showWindow(nil)
         NSApp.activate() // 协作式激活，不强抢焦点（P0-2026-001）
+        showPage(page)
     }
 
-    @objc private func openMemoryPanel() {
-        if memoryWC == nil { memoryWC = MemoryPanelWindowController() }
-        memoryWC?.showWindow(nil)
-        NSApp.activate()
+    // MARK: 侧边栏壳
+
+    private func buildShell(content: NSView) {
+        let nav = NSView()
+        nav.wantsLayer = true
+        nav.layer?.backgroundColor =
+            DesignSystem.sidebarBackground.cgColor
+        nav.translatesAutoresizingMaskIntoConstraints = false
+
+        let brandIcon = NSImageView(image: NSApp.applicationIconImage)
+        brandIcon.imageScaling = .scaleProportionallyUpOrDown
+        brandIcon.translatesAutoresizingMaskIntoConstraints = false
+        brandIcon.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        brandIcon.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let brandLabel = NSTextField(labelWithString: "无感翻译")
+        brandLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        brandLabel.translatesAutoresizingMaskIntoConstraints = false
+        navLabels.append(brandLabel)
+        let brandRow = NSStackView(views: [brandIcon, brandLabel])
+        brandRow.orientation = .horizontal
+        brandRow.alignment = .centerY
+        brandRow.spacing = DesignSystem.space8
+        brandRow.translatesAutoresizingMaskIntoConstraints = false
+
+        var navViews: [NSView] = [brandRow]
+        for page in SidebarPage.allCases {
+            if page == .memory {
+                let group = NSTextField(labelWithString: "AI 个性化")
+                group.font = DesignSystem.hintFont
+                group.textColor = DesignSystem.tertiaryText
+                group.translatesAutoresizingMaskIntoConstraints = false
+                navLabels.append(group)
+                navViews.append(group)
+            }
+            let button = NSButton(title: page.title, target: self,
+                                  action: #selector(navTapped(_:)))
+            button.identifier =
+                NSUserInterfaceItemIdentifier(page.rawValue)
+            button.image = NSImage(systemSymbolName: page.symbol,
+                                   accessibilityDescription: page.title)
+            button.imagePosition = .imageLeading
+            button.isBordered = false
+            button.alignment = .left
+            button.font = DesignSystem.secondaryButtonFont
+            button.toolTip = page.title
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.heightAnchor.constraint(
+                equalToConstant: 32).isActive = true
+            navButtons[page] = button
+            navViews.append(button)
+        }
+        let navStack = NSStackView(views: navViews)
+        navStack.orientation = .vertical
+        navStack.alignment = .leading
+        navStack.spacing = DesignSystem.space4
+        navStack.setCustomSpacing(DesignSystem.space16, after: brandRow)
+        navStack.translatesAutoresizingMaskIntoConstraints = false
+        nav.addSubview(navStack)
+        for view in navViews where view is NSButton {
+            view.widthAnchor.constraint(
+                equalTo: navStack.widthAnchor).isActive = true
+        }
+
+        let navDivider = NSBox()
+        navDivider.boxType = .separator
+        navDivider.translatesAutoresizingMaskIntoConstraints = false
+        pageContainer.translatesAutoresizingMaskIntoConstraints = false
+
+        content.addSubview(nav)
+        content.addSubview(navDivider)
+        content.addSubview(pageContainer)
+        navSidebarWidth = nav.widthAnchor.constraint(
+            equalToConstant: SidebarPage.expandedWidth)
+        NSLayoutConstraint.activate([
+            nav.topAnchor.constraint(equalTo: content.topAnchor),
+            nav.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            nav.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            navSidebarWidth!,
+            navStack.topAnchor.constraint(
+                equalTo: nav.topAnchor, constant: DesignSystem.space16),
+            navStack.leadingAnchor.constraint(
+                equalTo: nav.leadingAnchor, constant: DesignSystem.space12),
+            navStack.trailingAnchor.constraint(
+                equalTo: nav.trailingAnchor, constant: -DesignSystem.space12),
+            navDivider.topAnchor.constraint(equalTo: content.topAnchor),
+            navDivider.bottomAnchor.constraint(
+                equalTo: content.bottomAnchor),
+            navDivider.leadingAnchor.constraint(
+                equalTo: nav.trailingAnchor),
+            navDivider.widthAnchor.constraint(equalToConstant: 1),
+            pageContainer.topAnchor.constraint(equalTo: content.topAnchor),
+            pageContainer.leadingAnchor.constraint(
+                equalTo: navDivider.trailingAnchor),
+            pageContainer.trailingAnchor.constraint(
+                equalTo: content.trailingAnchor),
+            pageContainer.bottomAnchor.constraint(
+                equalTo: content.bottomAnchor),
+        ])
+        embeddedPages[.translate] = translatePage
+        pinPage(translatePage)
+        updateNavSelection()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(windowDidResize),
+            name: NSWindow.didResizeNotification, object: window)
+        applySidebarCollapse()
+    }
+
+    private func pinPage(_ page: NSView, inset: CGFloat = 0) {
+        // 嵌入的旧窗口根视图原约束随换父视图失效，在此统一钉边+内距
+        page.translatesAutoresizingMaskIntoConstraints = false
+        pageContainer.addSubview(page)
+        NSLayoutConstraint.activate([
+            page.topAnchor.constraint(
+                equalTo: pageContainer.topAnchor, constant: inset),
+            page.leadingAnchor.constraint(
+                equalTo: pageContainer.leadingAnchor, constant: inset),
+            page.trailingAnchor.constraint(
+                equalTo: pageContainer.trailingAnchor, constant: -inset),
+            page.bottomAnchor.constraint(
+                equalTo: pageContainer.bottomAnchor, constant: -inset),
+        ])
+    }
+
+    @objc private func navTapped(_ sender: NSButton) {
+        guard let raw = sender.identifier?.rawValue,
+              let page = SidebarPage(rawValue: raw) else { return }
+        showPage(page)
+    }
+
+    @objc private func windowDidResize() { applySidebarCollapse() }
+
+    /// 窄窗侧边栏收为图标栏（§4.12），宽窗恢复图标+文字且严格对齐
+    private func applySidebarCollapse() {
+        guard let width = window?.frame.width else { return }
+        let target = SidebarPage.sidebarWidth(windowWidth: width)
+        navSidebarWidth?.constant = target
+        let collapsed = target == SidebarPage.collapsedWidth
+        for label in navLabels { label.isHidden = collapsed }
+        for (page, button) in navButtons {
+            button.title = collapsed ? "" : page.title
+            button.imagePosition = collapsed ? .imageOnly : .imageLeading
+        }
+    }
+
+    private func updateNavSelection() {
+        for (page, button) in navButtons {
+            let selected = page == currentPage
+            button.contentTintColor = selected
+                ? DesignSystem.accent : DesignSystem.secondaryText
+            button.font = .systemFont(
+                ofSize: 13, weight: selected ? .semibold : .regular)
+        }
+        window?.title = currentPage == .translate
+            ? "无感翻译" : "无感翻译 — \(currentPage.title)"
+    }
+
+    func showPage(_ page: SidebarPage) {
+        currentPage = page
+        for (p, view) in embeddedPages {
+            view.isHidden = p != page
+        }
+        if embeddedPages[page] == nil {
+            let view: NSView
+            switch page {
+            case .translate:
+                view = translatePage
+            case .statistics:
+                if statisticsWC == nil {
+                    statisticsWC = StatisticsWindowController()
+                }
+                view = statisticsWC?.embeddableContentView ?? NSView()
+            case .memory:
+                if memoryWC == nil {
+                    memoryWC = MemoryPanelWindowController()
+                }
+                view = memoryWC?.embeddableContentView ?? NSView()
+            case .soul:
+                view = SoulPageView()
+            case .identity:
+                view = IdentityPageView()
+            case .settings:
+                if settingsWC == nil {
+                    settingsWC = SettingsWindowController()
+                }
+                view = settingsWC?.embeddableContentView ?? NSView()
+            }
+            embeddedPages[page] = view
+            // 统计/记忆/设置根视图需要内距；灵魂/身份页自带内距
+            let inset: CGFloat = (page == .statistics
+                || page == .memory || page == .settings)
+                ? DesignSystem.space16 : 0
+            pinPage(view, inset: inset)
+        }
+        embeddedPages[page]?.isHidden = false
+        // 切页刷新对应数据（统计/记忆/设置与独立窗口同一数据源）
+        switch page {
+        case .statistics: statisticsWC?.refresh()
+        case .memory: memoryWC?.refresh()
+        case .settings: settingsWC?.refresh()
+        default: break
+        }
+        updateNavSelection()
     }
 
     // MARK: 语言
@@ -508,7 +729,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                         if case .success(let value) = item.result { return "\(item.engine.displayName)：\(value)" }
                         return nil
                     }
-                    self.setAlternatesText(alternates.joined(separator: "\n"))
+                    let why = isPolish ? nil
+                        : TranslationService.shared.memoryExplanation(for: text)
+                    self.setAlternatesText(([why].compactMap { $0 } + alternates)
+                        .joined(separator: "\n"))
                     if TranslateSettings.shared.autoSpeak { self.speakOutputWithTrigger("auto") }
                 case .failure(let error):
                     self.setOutputTextProgrammatically("")
@@ -829,23 +1053,17 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         reloadHistory()
     }
 
-    @objc private func deleteSelected() {
+    private func deleteSelected() {
         let row = historyTable.selectedRow
         guard row >= 0, row < filtered.count else { return }
         HistoryStore.shared.delete(id: filtered[row].id)
         reloadHistory()
     }
 
-    /// 清空全部历史记录（收藏的生词保留）；先弹确认框，点「清空」才执行
-    @objc private func clearHistory() {
+    /// 清空全部历史记录（收藏保留）；确认由 GuardedDeleteButton
+    /// 置换确认完成（§4.8），此处直接执行
+    private func clearHistory() {
         guard !HistoryStore.shared.records.isEmpty else { return }
-        let alert = NSAlert()
-        alert.messageText = "清空历史记录？"
-        alert.informativeText = "将删除全部历史记录，此操作不可恢复。收藏的生词会保留。"
-        alert.addButton(withTitle: "清空")
-        alert.addButton(withTitle: "取消")
-        alert.alertStyle = .warning
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
         HistoryStore.shared.clearKeepingFavorites()
         reloadHistory()
         setStatus("已清空历史记录（收藏的生词已保留）")

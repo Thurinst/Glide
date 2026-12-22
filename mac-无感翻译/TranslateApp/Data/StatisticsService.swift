@@ -541,6 +541,85 @@ final class StatisticsService {
         return result
     }
 
+    /// 统计下钻明细（§4.10）：与四指标同一时间窗、同一事件表，
+    /// 不新增计数口径。翻译=query 事件（原文/译文/入口/方向/时间）；
+    /// 原文/译文朗读=手动点击按词聚合（次数+最近时间）；
+    /// 自动朗读=trigger=auto 单独列表。限量返回，防长列表撑爆 UI。
+    func drilldown(kind: StatisticsDrilldown, range: StatisticsRange,
+                   limit: Int = 100, now: Date = Date(),
+                   calendar: Calendar = .current) -> [DrilldownRow] {
+        let startValue = range.startDate(now: now, calendar: calendar)?
+            .timeIntervalSince1970 ?? 0
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MM-dd HH:mm"
+        func timeText(_ v: Double?) -> String {
+            guard let v, v > 0 else { return "" }
+            return fmt.string(from: Date(timeIntervalSince1970: v))
+        }
+        switch kind {
+        case .translations:
+            let rows = (try? db.query("""
+                SELECT text, translation_text, entry, source_lang,
+                       target_lang, occurred_at FROM behavior_events
+                WHERE occurred_at >= ? AND type LIKE 'query_%'
+                ORDER BY occurred_at DESC LIMIT \(limit);
+                """, [.double(startValue)])) ?? []
+            return rows.map { row in
+                let text = row["text"]?.stringValue ?? ""
+                let trans = row["translation_text"]?.stringValue ?? ""
+                var parts: [String] = []
+                if !trans.isEmpty {
+                    parts.append(Self.truncatedPlayedWordText(trans))
+                }
+                let entry = row["entry"]?.stringValue ?? ""
+                if !entry.isEmpty { parts.append(entry) }
+                let dir = "\(row["source_lang"]?.stringValue ?? "")"
+                    + "→\(row["target_lang"]?.stringValue ?? "")"
+                if dir != "→" { parts.append(dir) }
+                parts.append(timeText(row["occurred_at"]?.doubleValue))
+                return DrilldownRow(
+                    text: Self.truncatedPlayedWordText(text),
+                    detail: parts.filter { !$0.isEmpty }
+                        .joined(separator: " · "))
+            }
+        case .playOriginal, .playTranslation:
+            let type = kind == .playOriginal
+                ? "play_original" : "play_translation"
+            let rows = (try? db.query("""
+                SELECT wf.form AS word, COUNT(*) AS c,
+                       MAX(be.occurred_at) AS last_at
+                FROM behavior_events be
+                JOIN word_forms wf ON wf.id = be.form_id
+                WHERE be.occurred_at >= ? AND be.type = ?
+                  AND be.trigger = 'manual'
+                GROUP BY be.form_id, wf.form
+                ORDER BY c DESC, last_at DESC LIMIT \(limit);
+                """, [.double(startValue), .text(type)])) ?? []
+            return rows.compactMap { row in
+                guard let word = row["word"]?.stringValue,
+                      !word.isEmpty else { return nil }
+                return DrilldownRow(
+                    text: Self.truncatedPlayedWordText(word),
+                    detail: "\(row["c"]?.intValue ?? 0) 次 · 最近 "
+                        + timeText(row["last_at"]?.doubleValue))
+            }
+        case .autoPlay:
+            let rows = (try? db.query("""
+                SELECT text, occurred_at FROM behavior_events
+                WHERE occurred_at >= ?
+                  AND type IN ('play_original','play_translation')
+                  AND trigger = 'auto'
+                ORDER BY occurred_at DESC LIMIT \(limit);
+                """, [.double(startValue)])) ?? []
+            return rows.map { row in
+                DrilldownRow(
+                    text: Self.truncatedPlayedWordText(
+                        row["text"]?.stringValue ?? ""),
+                    detail: timeText(row["occurred_at"]?.doubleValue))
+            }
+        }
+    }
+
     /// 某类播放事件按词形聚合（事件写入时已关联 form_id），次数降序；
     /// 只取前 playedWordsDisplayLimit 个，并返回窗口内词条总数供标注。
     private func playedWords(type: String, startValue: Double)

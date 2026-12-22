@@ -165,6 +165,43 @@ final class DataLayer {
 }
 
 extension DataLayer {
+    /// 翻译前记忆检索（总步骤 3）：检索开关关/未就绪返回空上下文，
+    /// 翻译照常无记忆进行。本地查询，不发网络。
+    func memoryContext(for text: String) -> MemoryContext {
+        guard isReady, memoryService?.settings.retrievalEnabled == true,
+              let memory else {
+            return MemoryContext(hints: [], domain: "", exactTranslation: nil)
+        }
+        return memory.memoryContext(for: text)
+    }
+
+    /// 翻译缓存（八要素隔离，键含 glossary_version + memory_version：
+    /// 教新词/纠错/删记忆后旧缓存自动失效）。采集关时不写缓存；
+    /// 检索关时不读不写（关记忆=恢复通用译法）。
+    func cachedTranslation(original: String, source: String, target: String,
+                           domain: String, engine: String,
+                           provider: String) -> String? {
+        guard isReady, memoryService?.settings.retrievalEnabled == true,
+              let cache else { return nil }
+        return cache.get(CacheKeyParts(original: original, sourceLang: source,
+                                       targetLang: target, context: "",
+                                       domain: domain, mode: engine,
+                                       providerConfig: provider))
+    }
+
+    func storeCachedTranslation(_ result: String, original: String,
+                                source: String, target: String,
+                                domain: String, engine: String,
+                                provider: String) {
+        guard isReady, memoryService?.settings.retrievalEnabled == true,
+              memoryService?.settings.collectEnabled == true,
+              original.count <= 500, let cache else { return }
+        cache.put(CacheKeyParts(original: original, sourceLang: source,
+                                targetLang: target, context: "",
+                                domain: domain, mode: engine,
+                                providerConfig: provider), result: result)
+    }
+
     /// 一键纠错（后台执行，完成后主线程回调成功与否）。
     func teachCorrection(original: String, wrong: String, correct: String,
                          domain: String, completion: @escaping (Bool) -> Void) {

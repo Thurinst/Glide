@@ -37,6 +37,10 @@
 		C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */; };
 		C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */; };
 		C1A2B3C4D5E6F708192A3B50 /* MemoryMarkdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */; };
+		C1A2B3C4D5E6F708192A3B52 /* MemoryInjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B53 /* MemoryInjection.swift */; };
+		C1A2B3C4D5E6F708192A3B64 /* UILogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B65 /* UILogic.swift */; };
+		C1A2B3C4D5E6F708192A3B62 /* SoulIdentityViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B63 /* SoulIdentityViews.swift */; };
+		C1A2B3C4D5E6F708192A3B60 /* DeleteGuardUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A2B3C4D5E6F708192A3B61 /* DeleteGuardUI.swift */; };
 		6693EE4F3BB4C257167353E1 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */; };
 /* End PBXBuildFile section */
 
@@ -84,6 +88,10 @@
 		C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryService.swift; sourceTree = "<group>"; };
 		C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPanelWindow.swift; sourceTree = "<group>"; };
 		C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMarkdown.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B53 /* MemoryInjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryInjection.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B65 /* UILogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UILogic.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B63 /* SoulIdentityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoulIdentityViews.swift; sourceTree = "<group>"; };
+		C1A2B3C4D5E6F708192A3B61 /* DeleteGuardUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeleteGuardUI.swift; sourceTree = "<group>"; };
 		1B1A36603CC05F43FEF0022F /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -139,6 +147,8 @@
 			7B1CCDA319211E0FDB026236 /* MainWindow.swift */,
 			02A042C98230425DB9D783E8 /* StatisticsWindow.swift */,
 			C1A2B3C4D5E6F708192A3B4F /* MemoryPanelWindow.swift */,
+			C1A2B3C4D5E6F708192A3B61 /* DeleteGuardUI.swift */,
+			C1A2B3C4D5E6F708192A3B63 /* SoulIdentityViews.swift */,
 			52AFE70F1A7412F456D6E320 /* Updater.swift */,
 			B4B0602F603AE9DAA91F9D16 /* SpeechService.swift */,
 			F31EFF36EA07AC7FE8B974C2 /* DesignSystem.swift */,
@@ -188,6 +198,8 @@
 				B4214CAD2E0B46E4A0B583DA /* StatisticsService.swift */,
 				C1A2B3C4D5E6F708192A3B4D /* MemoryService.swift */,
 				C1A2B3C4D5E6F708192A3B51 /* MemoryMarkdown.swift */,
+				C1A2B3C4D5E6F708192A3B53 /* MemoryInjection.swift */,
+				C1A2B3C4D5E6F708192A3B65 /* UILogic.swift */,
 			);
 			path = Data;
 			sourceTree = "<group>";
@@ -323,6 +335,10 @@
 				C1A2B3C4D5E6F708192A3B4C /* MemoryService.swift in Sources */,
 				C1A2B3C4D5E6F708192A3B4E /* MemoryPanelWindow.swift in Sources */,
 				C1A2B3C4D5E6F708192A3B50 /* MemoryMarkdown.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B52 /* MemoryInjection.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B64 /* UILogic.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B62 /* SoulIdentityViews.swift in Sources */,
+				C1A2B3C4D5E6F708192A3B60 /* DeleteGuardUI.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

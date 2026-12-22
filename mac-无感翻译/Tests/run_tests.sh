@@ -12,6 +12,8 @@ swiftc -o /tmp/glide-datalayer-tests \
   TranslateApp/Data/StatisticsService.swift \
   TranslateApp/Data/MemoryService.swift \
   TranslateApp/Data/MemoryMarkdown.swift \
+  TranslateApp/Data/MemoryInjection.swift \
+  TranslateApp/Data/UILogic.swift \
   TranslateApp/Data/KeychainStore.swift \
   TranslateApp/InteractionSafety.swift \
   Tests/main.swift \

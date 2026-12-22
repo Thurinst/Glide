@@ -277,20 +277,57 @@ final class TranslationService: @unchecked Sendable {
         return try await translate(input, source: "auto", target: target, engine: TranslateSettings.shared.engine)
     }
 
+    /// 「为什么这样译」：命中用户记忆时的一句话解释（UI 展示用）。
+    func memoryExplanation(for text: String) -> String? {
+        DataLayer.shared.memoryContext(for: text).explanation
+    }
+
     /// 指定源/目标语言 + 指定引擎的翻译（多引擎对照和主窗口用）。
     /// source/target 取 "auto" / "zh" / "en"；Google 的 target 内部再转 zh-CN。
+    /// 总步骤 3 记忆注入：整词命中已教译法直接采用；AI 提示词注入术语表；
+    /// Google/DeepL 占位符保护优先译法；缓存键含 memory/glossary 版本，
+    /// 教新词后旧缓存自动失效。记忆检索关/无命中时与旧行为一致。
     func translate(_ text: String, source: String, target: String, engine: TranslateEngine) async throws -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw TranslateError.emptyText }
         let input = String(trimmed.prefix(5000))
+        let ctx = DataLayer.shared.memoryContext(for: input)
+        if let exact = ctx.exactTranslation { return exact }
+        let provider = engine == .openAI
+            ? TranslateSettings.shared.apiBaseURL + "|" + TranslateSettings.shared.model
+            : engine.rawValue
+        if let cached = DataLayer.shared.cachedTranslation(
+            original: input, source: source, target: target,
+            domain: ctx.domain, engine: engine.rawValue, provider: provider) {
+            return cached
+        }
+        let result: String
         switch engine {
         case .googleFree:
-            return try await googleTranslate(input, source: source, target: target)
+            result = try await traditionalTranslate(input, ctx: ctx) {
+                try await self.googleTranslate($0, source: source, target: target)
+            }
         case .openAI:
-            return try await openAITranslate(input, source: source, target: target)
+            result = try await openAITranslate(input, source: source, target: target, ctx: ctx)
         case .deepL:
-            return try await deepLTranslate(input, source: source, target: target)
+            result = try await traditionalTranslate(input, ctx: ctx) {
+                try await self.deepLTranslate($0, source: source, target: target)
+            }
         }
+        DataLayer.shared.storeCachedTranslation(
+            result, original: input, source: source, target: target,
+            domain: ctx.domain, engine: engine.rawValue, provider: provider)
+        return result
+    }
+
+    /// Google/DeepL 无提示通道：占位符保护命中词条，译后还原优先译法。
+    private func traditionalTranslate(_ text: String, ctx: MemoryContext,
+                                      _ run: (String) async throws -> String) async throws -> String {
+        guard !ctx.hints.isEmpty else { return try await run(text) }
+        let protected = MemoryInjection.protect(text: text, hints: ctx.hints)
+        guard !protected.applied.isEmpty else { return try await run(text) }
+        let raw = try await run(protected.text)
+        return MemoryInjection.restore(translation: raw, applied: protected.applied)
     }
 
     /// 多引擎并行对照：同时跑 Google 免费 + DeepL（有 Key）+ AI 大模型（有 Key），
@@ -414,11 +451,14 @@ final class TranslationService: @unchecked Sendable {
     }
 
     // MARK: OpenAI 兼容接口
-    private func openAITranslate(_ text: String, source: String, target: String) async throws -> String {
+    private func openAITranslate(_ text: String, source: String, target: String,
+                                 ctx: MemoryContext) async throws -> String {
         let targetName = target == "en" ? "English" : "Simplified Chinese"
         let sourceName = source == "auto" ? "auto-detected language" : (source == "en" ? "English" : "Chinese")
+        let memorySection = MemoryInjection.promptSection(ctx)
         return try await openAIChat(
-            system: "You are a professional translator. Translate the user text from \(sourceName) into \(targetName). Return ONLY the translation, no explanation, no quotes, no pinyin. Preserve line breaks and formatting. Keep acronyms, proper nouns, product and standard names, and code identifiers in their original form. If the entire input is a single acronym or abbreviation, do not translate it literally; return it in the form: ACRONYM (full form, brief meaning in \(targetName)). Prefer the technical or professional meaning of terms over everyday meanings.",
+            system: (memorySection.isEmpty ? "" : memorySection + "\n")
+                + "You are a professional translator. Translate the user text from \(sourceName) into \(targetName). Return ONLY the translation, no explanation, no quotes, no pinyin. Preserve line breaks and formatting. Keep acronyms, proper nouns, product and standard names, and code identifiers in their original form. If the entire input is a single acronym or abbreviation, do not translate it literally; return it in the form: ACRONYM (full form, brief meaning in \(targetName)). Prefer the technical or professional meaning of terms over everyday meanings.",
             user: text)
     }
 

@@ -24,3 +24,8 @@
 - 教的译法尚未注入翻译（总步骤 3），现在是「记得住、查得到」，下次翻译还不会自动优先。
 - 候选领域暂为通用，领域归属靠用户纠错时选；按 App/上下文推断领域未做。
 - 记忆面板仍是临时验收界面，正式 UI 重构为总步骤 4。
+
+## CI 结果
+- 首推 fd3638c CI #47 失败：Tests/main.swift:1127 try 优先级编译错误（日志不可见，靠给 run_tests.sh 加失败 annotation 定位，该改动保留）。
+- 修复 42893bb 后 CI Success（2m52s，单测+swiftc 编译+Xcode 构建+开发包 artifact Glide-dev-2.3.0 811KB）：https://github.com/Thurinst/Wuglow/actions/runs/50845974475
+- 真机未验收：弹窗/主窗口纠错对话框、记忆面板候选区待用户装包验证。

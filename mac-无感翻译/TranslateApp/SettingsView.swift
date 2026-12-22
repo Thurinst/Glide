@@ -93,6 +93,14 @@ final class SettingsWindowController: NSWindowController {
 
     // MARK: 快捷键
     private var hotkeyButtons: [HotkeyRecordButton] = []
+    private var rootView: NSView?
+    // 朗读动态行（§4.9）：没添加 DeepSeek Key 时整行不出现
+    private var speechEngineRow: NSView?
+    private var deepSeekVoiceRow: NSView?
+    private var deepSeekHintLabel: NSTextField?
+    /// 嵌入侧边栏壳时取内容视图（独立窗口仍可用）
+    var embeddableContentView: NSView? { rootView }
+    func refresh() { loadValues() }
 
     convenience init() {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 720),
@@ -147,17 +155,35 @@ final class SettingsWindowController: NSWindowController {
     }
 
     private func tabView(label: String, views: [NSView]) -> NSTabViewItem {
+        // 每页内部滚动：内容再长也不撑爆窗口，任意缩放自适应（§4.12）
         let container = NSView()
         let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(stack)
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        let doc = NSView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        doc.addSubview(stack)
+        scroll.documentView = doc
+        container.addSubview(scroll)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -16),
+            scroll.topAnchor.constraint(equalTo: container.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 16),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -16),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -16),
+            doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
         ])
         // 说明文字（hint 等 NSTextField）宽度钉满内容区，超长自动换行，不再一行溢出
         for view in views where view is NSTextField {
@@ -227,6 +253,10 @@ final class SettingsWindowController: NSWindowController {
             r.alignment = .centerY
             return r
         }
+        speechEngineRow = voiceRow("朗读引擎：", speechEnginePopup, NSView())
+        deepSeekVoiceRow = voiceRow("DeepSeek 音色：", deepSeekVoicePopup,
+                                    deepSeekPreviewBtn)
+        deepSeekHintLabel = hint("DeepSeek 语音为官方 TTS（stella 女声 / tide 男声，中英文共用），联网按字符收费，朗读文本会发送给 DeepSeek。Key 可留空：AI 接口本身是 DeepSeek 时自动复用 AI Key；单独填写则优先用这里的（存 Keychain）。无 Key 或请求失败时自动回退系统语音。")
         let generalTab = tabView(label: "通用", views: [
             sectionHeader("启动与行为"),
             launchCheck,
@@ -242,13 +272,13 @@ final class SettingsWindowController: NSWindowController {
             recordHistoryCheck,
             sectionHeader("显示与发音"),
             autoSpeakCheck,
-            voiceRow("朗读引擎：", speechEnginePopup, NSView()),
+            speechEngineRow!,
             voiceRow("中文朗读音色：", chineseVoicePopup, chinesePreviewBtn),
             voiceRow("英文朗读音色：", englishVoicePopup, englishPreviewBtn),
             hint("系统音色来自 macOS 已安装的系统语音；想要更多/更好听的音色，在 系统设置 → 辅助功能 → 朗读内容 里下载后回到这里选。选「系统默认」则跟随系统语音设置。"),
-            voiceRow("DeepSeek 音色：", deepSeekVoicePopup, deepSeekPreviewBtn),
-            row("DeepSeek Key：", deepSeekKeyField),
-            hint("DeepSeek 语音为官方 TTS（stella 女声 / tide 男声，中英文共用），联网按字符收费，朗读文本会发送给 DeepSeek。Key 可留空：AI 接口本身是 DeepSeek 时自动复用 AI Key；单独填写则优先用这里的（存 Keychain）。无 Key 或请求失败时自动回退系统语音。"),
+            deepSeekVoiceRow!,
+            row("DeepSeek Key（添加后出现 DeepSeek 朗读）：", deepSeekKeyField),
+            deepSeekHintLabel!,
             showOriginalCheck,
             clipboardCheck,
             hint("划词翻译需要系统权限：系统设置 → 隐私与安全性 → 系统与应用保护覆盖，添加「无感翻译」并设为「始终允许」。"),
@@ -310,9 +340,9 @@ final class SettingsWindowController: NSWindowController {
         let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         let versionText = (buildVersion.isEmpty || buildVersion == shortVersion)
             ? "版本 \(shortVersion)" : "版本 \(shortVersion)（\(buildVersion)）"
-        let versionLabel = NSTextField(labelWithString: versionText)
-        versionLabel.font = .systemFont(ofSize: 13)
-        versionLabel.textColor = .secondaryLabelColor
+        _ = versionText
+        // 版本号连点 7 次解锁删除（§4.8，与产品身份页共用同一锁）
+        let versionLabel = VersionTapView()
         let authorLabel = NSTextField(labelWithString: "作者：Pudding")
         authorLabel.font = .systemFont(ofSize: 13)
         authorLabel.textColor = .secondaryLabelColor
@@ -363,6 +393,7 @@ final class SettingsWindowController: NSWindowController {
             root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
             tabView.widthAnchor.constraint(equalTo: root.widthAnchor),
         ])
+        rootView = root
     }
 
     // MARK: 读写
@@ -405,11 +436,35 @@ final class SettingsWindowController: NSWindowController {
         apiKeyField.isEnabled = aiCheck.state == .on
         modelField.isEnabled = aiCheck.state == .on
         deepLKeyField.isEnabled = deepLCheck.state == .on
-        let useDeepSeek = speechEnginePopup.indexOfSelectedItem == 1
+        // §4.9 动态语音：没添加 DeepSeek Key（专用或 AI 复用）时，
+        // 朗读引擎与 DeepSeek 音色整行不出现、不占位；
+        // 添加后自动出现；移除正在用的 Key 自动回退系统语音。
+        let resolvedKey = TranslateSettings.shared.resolvedDeepSeekTTSKey
+        let providers = SpeechEngineAvailability.availableProviders(
+            resolvedDeepSeekKey: resolvedKey)
+        let hasDeepSeek = providers.contains(.deepseek)
+        speechEngineRow?.isHidden = !hasDeepSeek
+        deepSeekVoiceRow?.isHidden = !hasDeepSeek
+        deepSeekHintLabel?.isHidden = !hasDeepSeek
+        if hasDeepSeek {
+            let titles = providers.map(\.displayName)
+            if speechEnginePopup.itemTitles != titles {
+                let selected = TranslateSettings.shared.speechEngine
+                speechEnginePopup.removeAllItems()
+                speechEnginePopup.addItems(withTitles: titles)
+                speechEnginePopup.selectItem(
+                    at: selected == "deepseek" ? 1 : 0)
+            }
+        } else if TranslateSettings.shared.speechEngine == "deepseek" {
+            TranslateSettings.shared.speechEngine = "system"
+            speechEnginePopup.selectItem(at: 0)
+        }
+        let useDeepSeek = hasDeepSeek
+            && speechEnginePopup.indexOfSelectedItem == 1
         chineseVoicePopup.isEnabled = !useDeepSeek
         englishVoicePopup.isEnabled = !useDeepSeek
         deepSeekVoicePopup.isEnabled = useDeepSeek
-        deepSeekKeyField.isEnabled = useDeepSeek
+        deepSeekKeyField.isEnabled = true
     }
 
     @objc private func engineChanged() { updateFieldVisibility(); saveAll() }
@@ -483,7 +538,9 @@ final class SettingsWindowController: NSWindowController {
         if chineseVoiceIDs.indices.contains(zhIdx) { s.chineseVoiceID = chineseVoiceIDs[zhIdx] }
         let enIdx = englishVoicePopup.indexOfSelectedItem
         if englishVoiceIDs.indices.contains(enIdx) { s.englishVoiceID = englishVoiceIDs[enIdx] }
-        s.speechEngine = speechEnginePopup.indexOfSelectedItem == 1 ? "deepseek" : "system"
+        s.speechEngine = (speechEngineRow?.isHidden == false
+            && speechEnginePopup.indexOfSelectedItem == 1)
+            ? "deepseek" : "system"
         s.deepSeekVoice = deepSeekVoicePopup.indexOfSelectedItem == 1 ? "tide" : "stella"
         s.showOriginal = showOriginalCheck.state == .on
         s.setEngineEnabled(googleCheck.state == .on, for: .googleFree)

@@ -1130,5 +1130,181 @@ do {
           "teach rejected candidate not effective")
 } catch { check(false, "teach threw: \(error)") }
 
+
+// 总步骤 3 记忆注入：检索选词 / 优先级 / 占位保护 / 提示词 / 缓存隔离
+do {
+    let glossary = [
+        GlossaryEntry(id: "1", term: "volume", translation: "音量",
+                      domain: "汽车 IVI", priority: 0, isAbbreviation: false),
+        GlossaryEntry(id: "2", term: "brake", translation: "刹车",
+                      domain: "", priority: 0, isAbbreviation: false),
+        GlossaryEntry(id: "3", term: "volume", translation: "体积",
+                      domain: "学术", priority: 0, isAbbreviation: false),
+    ]
+    let corrections = [
+        CorrectionEntry(id: "c1", original: "brake", wrong: "休息",
+                        correct: "制动", domain: "", createdAt: 1),
+    ]
+    // 整词命中：纠错（用户指定）压过术语（用户确认）
+    let exact = MemoryInjection.select(text: "Brake", glossary: glossary,
+                                       corrections: corrections, currentDomain: "通用")
+    check(exact.exactTranslation == "制动", "inject exact correction wins")
+    check(exact.explanation?.contains("制动") == true, "inject explanation present")
+    // 当前领域优先；其他领域句中不污染
+    let ivi = MemoryInjection.select(text: "adjust the volume please",
+                                     glossary: glossary, corrections: [],
+                                     currentDomain: "汽车 IVI")
+    check(ivi.hints.first?.translation == "音量", "inject current domain wins")
+    let general = MemoryInjection.select(text: "the volume of the cube",
+                                         glossary: glossary, corrections: [],
+                                         currentDomain: "通用")
+    check(general.hints.isEmpty, "inject other-domain not polluting sentence")
+    // 整词边界：volumes / revolutionary 不命中 volume
+    check(!MemoryInjection.contains(term: "volume", in: "volumes"),
+          "inject whole-word boundary plural")
+    check(!MemoryInjection.contains(term: "volume", in: "revolutionary"),
+          "inject whole-word boundary substring")
+    check(MemoryInjection.contains(term: "volume", in: "Volume."),
+          "inject whole-word punctuation ok")
+    // AI 提示词注入段
+    let prompt = MemoryInjection.promptSection(ivi)
+    check(prompt.contains("volume → 音量") && prompt.contains("current context"),
+          "inject ai prompt section")
+    check(MemoryInjection.promptSection(
+        MemoryContext(hints: [], domain: "", exactTranslation: nil)).isEmpty,
+        "inject empty prompt when no memory")
+    // 传统引擎占位保护 + 还原；占位丢失走纠错替换；残留占位清理
+    let protected = MemoryInjection.protect(
+        text: "Press the brake pedal", hints: exact.hints)
+    check(protected.text.contains("WUGLOWTERM0")
+          && !protected.text.lowercased().contains("brake"),
+          "inject placeholder protects term")
+    check(MemoryInjection.restore(translation: "踩下 WUGLOWTERM0 踏板",
+                                  applied: protected.applied) == "踩下 制动 踏板",
+          "inject placeholder restored to preferred")
+    check(MemoryInjection.restore(translation: "踩下休息踏板",
+                                  applied: protected.applied) == "踩下制动踏板",
+          "inject lost placeholder falls back to correction")
+    check(!MemoryInjection.restore(translation: "wuglowterm0 踏板",
+                                   applied: protected.applied)
+            .lowercased().contains("wuglowterm"),
+          "inject residual placeholder cleaned")
+    // 数据层端到端：教词后可检索；检索关返回空；缓存随版本失效
+    let tmp3 = NSTemporaryDirectory() + "wuglow-inject-\(UUID().uuidString)"
+    let layer3 = DataLayer()
+    try layer3.bootstrap(directory: tmp3, legacyHistory: tmp3 + "/none.json")
+    _ = try layer3.memory?.teachCorrection(original: "torque", wrong: "转矩",
+                                           correct: "扭矩", domain: "汽车 IVI")
+    let ctx3 = layer3.memoryContext(for: "torque")
+    check(ctx3.exactTranslation == "扭矩", "inject datalayer exact after teach")
+    layer3.storeCachedTranslation("旧译文", original: "check torque", source: "en",
+                                  target: "zh", domain: "汽车 IVI",
+                                  engine: "googleFree", provider: "googleFree")
+    check(layer3.cachedTranslation(original: "check torque", source: "en",
+                                   target: "zh", domain: "汽车 IVI",
+                                   engine: "googleFree",
+                                   provider: "googleFree") == "旧译文",
+          "inject cache hit before teach")
+    _ = try layer3.memory?.teachCorrection(original: "sensor", wrong: "感应器",
+                                           correct: "传感器", domain: "汽车 IVI")
+    check(layer3.cachedTranslation(original: "check torque", source: "en",
+                                   target: "zh", domain: "汽车 IVI",
+                                   engine: "googleFree",
+                                   provider: "googleFree") == nil,
+          "inject cache invalidated by memory_version")
+    try layer3.memoryService?.settings.setRetrievalEnabled(false)
+    check(layer3.memoryContext(for: "torque").isEmpty,
+          "inject retrieval off returns empty")
+} catch { check(false, "inject threw: \(error)") }
+
+
+// UI 重构纯逻辑（删除锁/动态语音/下钻/Soul/侧边栏）
+do {
+    var lock = DeleteLock()
+    check(!lock.isUnlocked, "ui delete locked by default")
+    for i in 1...6 {
+        check(lock.tapVersion() == .progress(remaining: 7 - i),
+              "ui delete tap progress \(i)")
+    }
+    check(lock.tapVersion() == .unlocked && lock.isUnlocked,
+          "ui delete unlocks at 7 taps")
+    check(lock.tapVersion() == .alreadyUnlocked,
+          "ui delete stays unlocked this run")
+    lock.relock()
+    check(!lock.isUnlocked && lock.tapCount == 0,
+          "ui delete relock resets (not persisted)")
+
+    check(SpeechEngineAvailability.availableProviders(
+        resolvedDeepSeekKey: "") == [.system],
+        "ui speech no key hides deepseek")
+    check(SpeechEngineAvailability.availableProviders(
+        resolvedDeepSeekKey: "k") == [.system, .deepseek],
+        "ui speech key shows deepseek")
+    check(SpeechEngineAvailability.resolvedSelection(
+        preferred: "deepseek", resolvedDeepSeekKey: "") == .system,
+        "ui speech removed key falls back to system")
+    check(SpeechEngineAvailability.resolvedSelection(
+        preferred: "deepseek", resolvedDeepSeekKey: "k") == .deepseek,
+        "ui speech keeps deepseek with key")
+
+    check(SidebarPage.allCases.count == 6, "ui sidebar six pages")
+    check(SidebarPage.memory.isPersonalization
+          && SidebarPage.soul.isPersonalization
+          && SidebarPage.identity.isPersonalization
+          && !SidebarPage.translate.isPersonalization,
+          "ui sidebar personalization group")
+    check(SidebarPage.sidebarWidth(windowWidth: 800)
+          == SidebarPage.collapsedWidth,
+          "ui sidebar collapses narrow")
+    check(SidebarPage.sidebarWidth(windowWidth: 1200)
+          == SidebarPage.expandedWidth,
+          "ui sidebar expands wide")
+    check(Set(SidebarPage.allCases.map(\.symbol)).count == 6,
+          "ui sidebar distinct symbols")
+
+    var soul = SoulPreferences.default
+    check(soul.accuracyFirst && soul.useMemory, "ui soul defaults")
+    soul.setValue(false, for: "useMemory")
+    check(!soul.value(for: "useMemory")
+          && soul.previewText.contains("不使用个人记忆"),
+          "ui soul preference mapping + preview")
+    check(SoulPreferences.keys.count == 6, "ui soul stable keys")
+    check(StatisticsDrilldown.allCases.count == 4,
+          "ui drilldown four metrics")
+
+    // 下钻查询与指标同窗同表
+    let tmp4 = NSTemporaryDirectory() + "wuglow-ui-\(UUID().uuidString)"
+    let layer4 = DataLayer()
+    try layer4.bootstrap(directory: tmp4,
+                         legacyHistory: tmp4 + "/none.json")
+    layer4.recordTranslationSuccess(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", translationText: "制动",
+        engine: "test", sourceApp: "", trigger: "manual")
+    layer4.recordPlaybackClick(text: "brake", kind: .original,
+                          trigger: "manual", entry: "main_window")
+    layer4.recordPlaybackClick(text: "制动", kind: .translation,
+                          trigger: "auto", entry: "main_window")
+    layer4.statistics?.flushAndWait()
+    let trans = layer4.statistics?.drilldown(
+        kind: .translations, range: .today) ?? []
+    check(trans.first?.text == "brake"
+          && trans.first?.detail.contains("制动") == true,
+          "ui drilldown translations")
+    let playO = layer4.statistics?.drilldown(
+        kind: .playOriginal, range: .today) ?? []
+    check(playO.first?.text == "brake"
+          && playO.first?.detail.contains("1 次") == true,
+          "ui drilldown play original clicks")
+    let auto = layer4.statistics?.drilldown(
+        kind: .autoPlay, range: .today) ?? []
+    check(auto.count == 1 && auto.first?.text == "制动",
+          "ui drilldown auto separate from clicks")
+    let playT = layer4.statistics?.drilldown(
+        kind: .playTranslation, range: .today) ?? []
+    check(playT.isEmpty,
+          "ui drilldown auto not counted as manual click")
+} catch { check(false, "ui logic threw: \(error)") }
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

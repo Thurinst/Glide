@@ -8,7 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let monitor = SelectionMonitor()
     private let popup = PopupWindow()
     private let popButton = PopButtonWindow()
-    private var settingsWC: SettingsWindowController?
     private var mainWC: MainWindowController?
     private var translateTask: Task<Void, Never>?
     /// P0-2026-001：⌥A toggle 防抖状态机，连按不循环抢焦点
@@ -17,7 +16,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var rightDownLocalMonitor: Any?
     private var clipboardTimer: Timer?
     private var pendingSelectionSource = "selection"
-    private var memoryWC: MemoryPanelWindowController?
     private var statusNameItem: NSMenuItem?
 
     // 剪贴板监听防重：上次处理过的剪贴板内容、以及我们自己复制出去的译文不重复触发
@@ -205,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let selectionItem = NSMenuItem(title: "划词翻译  ⌥D", action: #selector(translateNow), keyEquivalent: "")
         let screenshotItem = NSMenuItem(title: "截图翻译  ⌥S", action: #selector(screenshotTranslate), keyEquivalent: "")
         let silentItem = NSMenuItem(title: "静默 OCR  ⌥⇧S", action: #selector(silentOCRTranslate), keyEquivalent: "")
-        let memoryItem = NSMenuItem(title: "记忆面板", action: #selector(openMemoryPanel), keyEquivalent: "")
+        let memoryItem = NSMenuItem(title: "我的记忆", action: #selector(openMemoryPanel), keyEquivalent: "")
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         let nameItem = NSMenuItem(title: "在状态栏显示名称", action: #selector(toggleStatusBarName), keyEquivalent: "")
         statusNameItem = nameItem
@@ -299,15 +297,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openMemoryPanel() {
-        if memoryWC == nil { memoryWC = MemoryPanelWindowController() }
-        memoryWC?.showWindow(nil)
-        NSApp.activate()
+        if mainWC == nil { mainWC = MainWindowController() }
+        mainWC?.openPage(.memory)
     }
 
     @objc private func openSettings() {
-        if settingsWC == nil { settingsWC = SettingsWindowController() }
-        settingsWC?.showWindow(nil)
-        NSApp.activate()
+        if mainWC == nil { mainWC = MainWindowController() }
+        mainWC?.openPage(.settings)
     }
 
     @objc private func checkPermission() {
@@ -360,7 +356,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         if case .success(let value) = item.result { return (item.engine.displayName, value) }
                         return nil
                     }
-                    if !alternates.isEmpty { self.popup.showAlternates(alternates) }
+                    var shown = alternates
+                    if let why = TranslationService.shared.memoryExplanation(for: text) {
+                        shown.insert(("为什么这样译", why.replacingOccurrences(
+                            of: "为什么这样译：", with: "")), at: 0)
+                    }
+                    if !shown.isEmpty { self.popup.showAlternates(shown) }
                     if self.canPersist(entry: entry, sourceApp: sourceApp) {
                         if TranslateSettings.shared.recordSelectionHistory {
                             HistoryStore.shared.add(source: text, translation: translated, engine: primary.engine.displayName, sourceLang: detected, targetLang: normalizedTarget)

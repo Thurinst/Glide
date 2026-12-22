@@ -55,6 +55,10 @@ final class MemoryPanelWindowController: NSWindowController,
     private let candidateLabel = NSTextField(labelWithString: "待确认候选：加载中…")
     private var candidates: [TeachCandidate] = []
     private var rows: [TermState] = []
+    private var rootView: NSView?
+    /// 嵌入侧边栏壳时取内容视图（独立窗口仍可用）
+    var embeddableContentView: NSView? { rootView }
+    func refresh() { refreshSettings(); refreshCandidates(); runSearch() }
     private var selectedTermID: String?
     private var reloadGeneration = 0
 
@@ -134,8 +138,13 @@ final class MemoryPanelWindowController: NSWindowController,
         tableView.usesAlternatingRowBackgroundColors = true
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
         scroll.documentView = tableView
-        scroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
+        // 词条区内部滚动、随窗口伸缩，不无限撑长（§4.12）
+        scroll.heightAnchor.constraint(
+            greaterThanOrEqualToConstant: 160).isActive = true
+        scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
 
         detailLabel.font = DesignSystem.hintFont
         detailLabel.lineBreakMode = .byWordWrapping
@@ -155,23 +164,51 @@ final class MemoryPanelWindowController: NSWindowController,
         privacyRow.orientation = .horizontal
         privacyRow.spacing = DesignSystem.space8
 
-        let deleteTermButton = NSButton(title: "删除选中词条", target: self,
-                                        action: #selector(deleteSelectedTerm))
+        // 删除入口统一红色+锁定+置换确认（§4.8），无未锁定后门
+        let deleteTermButton = GuardedDeleteButton(title: "删除选中词条")
+        deleteTermButton.onConfirm = { [weak self] in
+            self?.deleteSelectedTerm()
+        }
+        deleteTermButton.onStateHint = { [weak self] hint in
+            self?.detailLabel.stringValue = hint
+        }
         let exportButton = NSButton(title: "导出记忆 JSON", target: self,
                                     action: #selector(exportMemory))
         let exportMdButton = NSButton(title: "导出 .md 记忆", target: self,
                                       action: #selector(exportMarkdown))
-        let deleteHistoryButton = NSButton(title: "删除历史", target: self,
-                                           action: #selector(deleteHistory))
-        let clearButton = NSButton(title: "清空全部记忆", target: self,
-                                   action: #selector(clearAllMemory))
+        let deleteHistoryButton = GuardedDeleteButton(title: "删除历史")
+        deleteHistoryButton.onConfirm = { [weak self] in
+            self?.deleteHistory()
+        }
+        deleteHistoryButton.onStateHint = { [weak self] hint in
+            self?.detailLabel.stringValue = hint
+        }
+        let clearButton = GuardedDeleteButton(title: "清空全部记忆")
+        clearButton.onConfirm = { [weak self] in
+            self?.clearAllMemory()
+        }
+        clearButton.onStateHint = { [weak self] hint in
+            self?.detailLabel.stringValue = hint
+        }
         let dangerRow = NSStackView(views: [deleteTermButton, exportButton,
                                             exportMdButton,
                                             deleteHistoryButton, clearButton])
         dangerRow.orientation = .horizontal
         dangerRow.spacing = DesignSystem.space8
 
-        let stack = NSStackView(views: [filterRow, quickRow, candidateLabel,
+        let pageTitle = NSTextField(labelWithString: "我的记忆")
+        pageTitle.font = .systemFont(ofSize: 20, weight: .semibold)
+        pageTitle.translatesAutoresizingMaskIntoConstraints = false
+        let pageHint = NSTextField(labelWithString:
+            "Wuglow 了解你什么：待确认候选确认后才生效，词条次数只是行为事实，不代表掌握程度。")
+        pageHint.font = DesignSystem.hintFont
+        pageHint.textColor = DesignSystem.secondaryText
+        pageHint.lineBreakMode = .byWordWrapping
+        pageHint.usesSingleLineMode = false
+        pageHint.cell?.wraps = true
+        pageHint.translatesAutoresizingMaskIntoConstraints = false
+        let stack = NSStackView(views: [pageTitle, pageHint, filterRow,
+                                        quickRow, candidateLabel,
                                         candidateRow, scroll,
                                         detailLabel, privacyRow, dangerRow])
         stack.orientation = .vertical
@@ -186,6 +223,9 @@ final class MemoryPanelWindowController: NSWindowController,
                                            constant: DesignSystem.space16),
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor,
                                             constant: -DesignSystem.space16),
+            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
+                                          constant: -DesignSystem.space16),
+            pageHint.widthAnchor.constraint(equalTo: stack.widthAnchor),
             filterRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -196,6 +236,7 @@ final class MemoryPanelWindowController: NSWindowController,
             searchField.widthAnchor.constraint(greaterThanOrEqualToConstant: 180),
             excludedField.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
         ])
+        rootView = stack
     }
 
 
@@ -278,7 +319,9 @@ final class MemoryPanelWindowController: NSWindowController,
                 self.selectedTermID = nil
                 self.tableView.reloadData()
                 self.detailLabel.stringValue = detail
-                    ?? "共 \(result.count) 个词条。选择一行查看详情。"
+                    ?? (result.isEmpty
+                        ? "暂无记忆词条。翻译几次后，这里会出现你查过的词条。"
+                        : "共 \(result.count) 个词条。选择一行查看详情。")
             }
         }
     }
@@ -440,36 +483,37 @@ final class MemoryPanelWindowController: NSWindowController,
         }
     }
 
-    @objc private func deleteSelectedTerm() {
+    private func deleteSelectedTerm() {
         guard let termID = selectedTermID else {
             detailLabel.stringValue = "先在列表中选中一个词条。"
             return
         }
-        confirm(title: "删除该词条记忆？",
-                message: "将删除该词条的全部事件与统计，不可恢复。") {
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                try? DataLayer.shared.memoryService?.deleteTerm(termID)
-                DispatchQueue.main.async { self?.runSearch() }
-            }
+        detailLabel.stringValue = "正在删除该词条的全部事件与统计…"
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? DataLayer.shared.memoryService?.deleteTerm(termID)
+            // 删除后同步 .md 三文件（派生视图与数据库一致）
+            _ = DataLayer.shared.exportMemoryMarkdown()
+            DispatchQueue.main.async { self?.runSearch() }
         }
     }
 
-    @objc private func deleteHistory() {
-        confirm(title: "删除历史？",
-                message: "删除事件日志与翻译历史，词条聚合统计保留。") {
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                try? DataLayer.shared.memoryService?.deleteHistory()
-                DispatchQueue.main.async { self?.runSearch() }
-            }
+    private func deleteHistory() {
+        detailLabel.stringValue = "正在删除事件日志与翻译历史（词条聚合保留）…"
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? DataLayer.shared.memoryService?.deleteHistory()
+            _ = DataLayer.shared.exportMemoryMarkdown()
+            DispatchQueue.main.async { self?.runSearch() }
         }
     }
 
-    @objc private func clearAllMemory() {
-        confirm(title: "清空全部记忆？",
-                message: "事件、词条、术语、纠错与历史全部删除，不可恢复。建议先导出。") {
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                try? DataLayer.shared.memoryService?.deleteAllMemory()
-                DispatchQueue.main.async { self?.runSearch() }
+    private func clearAllMemory() {
+        detailLabel.stringValue = "正在清空全部记忆…"
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            try? DataLayer.shared.memoryService?.deleteAllMemory()
+            _ = DataLayer.shared.exportMemoryMarkdown()
+            DispatchQueue.main.async {
+                self?.refreshCandidates()
+                self?.runSearch()
             }
         }
     }
