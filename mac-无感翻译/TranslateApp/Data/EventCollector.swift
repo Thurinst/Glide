@@ -21,6 +21,8 @@ enum BehaviorEventType: String, CaseIterable {
     case playOriginalCompleted = "play_original_completed"
     case playTranslationCompleted = "play_translation_completed"
     case dismiss = "dismiss"
+    case reviewPass = "review_pass"
+    case reviewFail = "review_fail"
 
     var isQuery: Bool {
         switch self {
@@ -132,6 +134,8 @@ struct BehaviorEvent {
         case .copy: return "copy_result"
         case .correction: return "correct"
         case .expandDetail, .viewExample, .detailOpen: return "expand"
+        case .reviewPass: return "review_pass"
+        case .reviewFail: return "review_fail"
         }
     }
 

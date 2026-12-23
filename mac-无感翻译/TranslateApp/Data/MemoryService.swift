@@ -114,6 +114,41 @@ struct DueReview {
     var algorithm: String = "simple"
 }
 
+struct ReviewCard {
+    var state: TermState
+    var nextReviewAt: Date
+    var translation: String
+    var context: String
+    var reason: String
+    var reviewCount: Int64 = 0
+    var failCount: Int64 = 0
+    var stabilityDays: Double = 0
+    var scheduleDifficulty: Double = 0
+}
+
+struct LearningSummary {
+    var dueToday: Int = 0
+    var reviewedToday: Int = 0
+    var rememberedToday: Int = 0
+    var forgottenToday: Int = 0
+    var stableCount: Int = 0
+    var emptyMessage: String {
+        dueToday == 0
+            ? "今日暂无待复习词条。到期或难记的词会出现在这里，不会弹窗打扰。"
+            : "今日待复习 \(dueToday) 个"
+    }
+}
+
+enum ReviewFeedback { case remembered, forgotten }
+
+struct ReviewOutcome {
+    var nextReviewAt: Date
+    var stabilityDays: Double
+    var difficulty: Double
+    var reviewCount: Int64
+    var failCount: Int64
+}
+
 struct MemorySearchQuery {
     var text: String = ""
     var sourceLang: String = ""
@@ -256,6 +291,8 @@ final class MemoryService {
         var apps = Set<String>()
         var translateTimes: [Double] = []
         var crossDayRequeries = 0
+        var reviewPasses = 0
+        var reviewFails = 0
         var lastTranslateDay: Date?
         var recentApps = Set<String>()
         var recentContexts = Set<String>()
@@ -303,6 +340,8 @@ final class MemoryService {
             case "save": st.saveCount += 1
             case "dismiss": st.dismissCount += 1
             case "correct": st.correctCount += 1
+            case "review_pass": reviewPasses += 1
+            case "review_fail": reviewFails += 1
             default: break
             }
         }
@@ -332,10 +371,20 @@ final class MemoryService {
             + 0.20 * saved + 0.15 * decay)
         let crossDayRate = Double(crossDayRequeries) / Double(max(1, st.translateCount))
         let intervalNorm = min(st.avgRequeryIntervalH, 720) / 720
-        st.difficulty = clamp(0.35 * crossDayRate
-            + 0.25 * min(Double(st.playOriginalCompleted), 5) / 5
-            + 0.20 * (st.translateCount >= 2 ? (1 - intervalNorm) : 0))
-        let stability = 1 + Double(st.distinctDays)
+        let reviewTotal = reviewPasses + reviewFails
+        let failRate = reviewTotal > 0
+            ? Double(reviewFails) / Double(reviewTotal) : 0
+        st.difficulty = clamp(0.30 * crossDayRate
+            + 0.20 * min(Double(st.playOriginalCompleted), 5) / 5
+            + 0.30 * failRate
+            + 0.15 * (st.translateCount >= 2 ? (1 - intervalNorm) : 0)
+            - 0.10 * (reviewTotal > 0
+                ? Double(reviewPasses) / Double(reviewTotal) : 0))
+        let scheduledStability = (try? db.query(
+            "SELECT stability FROM review_schedule WHERE term_id = ?;",
+            [.text(termID)]))?.first?["stability"]?.doubleValue ?? 0
+        let stability = scheduledStability > 0
+            ? scheduledStability : 1 + Double(st.distinctDays)
         st.retention = clamp(exp(-daysSinceLast / max(1, stability)))
         st.confidence = min(0.85, clamp(0.4 * min(Double(st.distinctDays), 5) / 5
             + 0.3 * min(Double(st.distinctContexts), 4) / 4
@@ -344,9 +393,10 @@ final class MemoryService {
         if recentApps.count >= 3 || recentContexts.count >= 5 {
             tags.append("high_frequency")
         }
-        if crossDayRequeries >= 1,
-           st.playOriginalCompleted + st.playTranslationCompleted >= 2
-            || st.translateCount >= 3 {
+        if reviewFails > reviewPasses
+            || (crossDayRequeries >= 1,
+                st.playOriginalCompleted + st.playTranslationCompleted >= 2
+                    || st.translateCount >= 3) {
             tags.append("hard_candidate")
         }
         if st.translateCount <= 2 && st.distinctDays <= 1 {
@@ -431,6 +481,235 @@ final class MemoryService {
     }
 
     private func clamp(_ v: Double) -> Double { min(1, max(0, v)) }
+
+
+    // MARK: 学习闭环（总步骤 5，复用 review_schedule，无 Schema 变更）
+
+    private struct ScheduleRow {
+        var next: Date; var stability: Double; var difficulty: Double
+        var reviewCount: Int64; var failCount: Int64
+    }
+
+    private func scheduleRows() -> [String: ScheduleRow] {
+        let rows = (try? db.query("SELECT * FROM review_schedule;")) ?? []
+        var result: [String: ScheduleRow] = [:]
+        for r in rows {
+            guard let id = r["term_id"]?.stringValue else { continue }
+            result[id] = ScheduleRow(
+                next: Date(timeIntervalSince1970: r["next_review_at"]?.doubleValue ?? 0),
+                stability: r["stability"]?.doubleValue ?? 0,
+                difficulty: r["difficulty"]?.doubleValue ?? 0,
+                reviewCount: r["review_count"]?.intValue ?? 0,
+                failCount: r["fail_count"]?.intValue ?? 0)
+        }
+        return result
+    }
+
+    private func latestTranslations() -> [String: (translation: String, context: String)] {
+        var result: [String: (String, String)] = [:]
+        // 用户指定/纠错优先，推断译法不得覆盖
+        let glossary = (try? db.query(
+            "SELECT term, translation FROM glossary ORDER BY priority DESC, updated_at DESC;")) ?? []
+        for r in glossary {
+            let term = (r["term"]?.stringValue ?? "").lowercased()
+            if result[term] == nil {
+                result[term] = (r["translation"]?.stringValue ?? "", "你确认的译法")
+            }
+        }
+        let corrections = (try? db.query(
+            "SELECT original, correct_translation FROM corrections ORDER BY created_at DESC;")) ?? []
+        for r in corrections {
+            let term = (r["original"]?.stringValue ?? "").lowercased()
+            result[term] = (r["correct_translation"]?.stringValue ?? "", "你纠正过的译法")
+        }
+        let events = (try? db.query(
+            """
+            SELECT term_id, text, translation_text, app_context, occurred_at
+            FROM behavior_events
+            WHERE action = 'translate' AND translation_text != ''
+            ORDER BY occurred_at DESC;
+            """)) ?? []
+        var byTerm: [String: (String, String)] = [:]
+        for r in events {
+            guard let id = r["term_id"]?.stringValue, byTerm[id] == nil else { continue }
+            let text = r["text"]?.stringValue ?? ""
+            let app = r["app_context"]?.stringValue ?? ""
+            byTerm[id] = (r["translation_text"]?.stringValue ?? "",
+                          text.count > 24 ? text : (app.isEmpty ? "最近一次翻译" : "来自 \(app)"))
+        }
+        var merged: [String: (translation: String, context: String)] = [:]
+        for (id, value) in byTerm { merged[id] = value }
+        // 以 lemma 覆盖为用户指定译法（term_id 形如 lemma|lang）
+        for id in Array(merged.keys) {
+            let lemma = id.split(separator: "|").first.map(String.init) ?? id
+            if let specified = result[lemma], !specified.0.isEmpty {
+                merged[id] = (specified.0, specified.1)
+            }
+        }
+        return merged
+    }
+
+    /// 今日复习队列：已到期优先，其次难记候选；已排到未来的不重复出现。
+    func learningQueue(limit: Int = 20, now: Date = Date()) -> [ReviewCard] {
+        guard settings.retrievalEnabled else { return [] }
+        let schedules = scheduleRows()
+        let translations = latestTranslations()
+        let states = ((try? db.query("SELECT * FROM term_state;")) ?? [])
+        // 复用查询层状态解析需 term_state 行；此处直接按字段构造最小状态
+        var cards: [ReviewCard] = []
+        for row in states {
+            let termID = row["term_id"]?.stringValue ?? ""
+            let kind = row["kind"]?.stringValue ?? "word"
+            guard kind == "word" || kind == "phrase",
+                  let answer = translations[termID], !answer.translation.isEmpty
+            else { continue }
+            var st = TermState()
+            st.termID = termID; st.kind = kind
+            st.lemma = row["lemma"]?.stringValue ?? ""
+            st.lang = row["lang"]?.stringValue ?? ""
+            st.translateCount = row["translate_count"]?.intValue ?? 0
+            st.requeryCount = row["requery_count"]?.intValue ?? 0
+            st.distinctDays = row["distinct_days"]?.intValue ?? 0
+            st.difficulty = row["difficulty"]?.doubleValue ?? 0
+            st.lastSeenAt = row["last_seen_at"]?.doubleValue
+                .map { Date(timeIntervalSince1970: $0) }
+            if let tagsText = row["tags"]?.stringValue,
+               let data = tagsText.data(using: .utf8),
+               let tags = try? JSONSerialization.jsonObject(with: data) as? [String] {
+                st.tags = tags
+            }
+            let schedule = schedules[termID]
+            let hard = st.tags.contains("hard_candidate") || st.difficulty >= 0.3
+            let next: Date
+            let reason: String
+            if let schedule {
+                guard schedule.next <= now else { continue }
+                next = schedule.next
+                reason = schedule.failCount > 0 ? "上次没记住，已到期" : "已到期复习"
+            } else {
+                guard st.translateCount >= 2 || st.distinctDays >= 2 || hard,
+                      let last = st.lastSeenAt else { continue }
+                let interval: Double = hard ? 1
+                    : (st.translateCount <= 2 ? 3 : (st.translateCount == 3 ? 7 : 14))
+                next = last.addingTimeInterval(interval * 86400)
+                guard next <= now else { continue }
+                reason = hard ? "难记候选" : "已到期复习"
+            }
+            cards.append(ReviewCard(
+                state: st, nextReviewAt: next,
+                translation: answer.translation, context: answer.context,
+                reason: reason,
+                reviewCount: schedule?.reviewCount ?? 0,
+                failCount: schedule?.failCount ?? 0,
+                stabilityDays: schedule?.stability ?? 0,
+                scheduleDifficulty: schedule?.difficulty ?? st.difficulty))
+        }
+        return cards.sorted {
+            if $0.failCount != $1.failCount { return $0.failCount > $1.failCount }
+            if $0.state.difficulty != $1.state.difficulty {
+                return $0.state.difficulty > $1.state.difficulty
+            }
+            return $0.nextReviewAt < $1.nextReviewAt
+        }.prefix(max(1, limit)).map { $0 }
+    }
+
+    func learningSummary(now: Date = Date()) -> LearningSummary {
+        var summary = LearningSummary()
+        guard settings.retrievalEnabled else { return summary }
+        summary.dueToday = learningQueue(limit: 1000, now: now).count
+        let start = Calendar.current.startOfDay(for: now).timeIntervalSince1970
+        let rows = (try? db.query(
+            """
+            SELECT action, COUNT(*) AS c FROM behavior_events
+            WHERE action IN ('review_pass','review_fail') AND occurred_at >= ?
+            GROUP BY action;
+            """, [.double(start)])) ?? []
+        for r in rows {
+            let count = Int(r["c"]?.intValue ?? 0)
+            if r["action"]?.stringValue == "review_pass" {
+                summary.rememberedToday = count
+            } else { summary.forgottenToday = count }
+        }
+        summary.reviewedToday = summary.rememberedToday + summary.forgottenToday
+        summary.stableCount = Int((try? db.query(
+            "SELECT COUNT(*) AS c FROM review_schedule WHERE stability >= 14;"))?
+            .first?["c"]?.intValue ?? 0)
+        return summary
+    }
+
+    /// 主动回忆反馈真实写回：L0 事件 + review_schedule 调度 + L1 重算。
+    @discardableResult
+    func recordReview(termID: String, feedback: ReviewFeedback,
+                      now: Date = Date()) throws -> ReviewOutcome? {
+        guard settings.collectEnabled,
+              let row = (try? db.query(
+                "SELECT * FROM term_state WHERE term_id = ?;",
+                [.text(termID)]))?.first else { return nil }
+        let lemma = row["lemma"]?.stringValue ?? ""
+        let lang = row["lang"]?.stringValue ?? ""
+        let kind = row["kind"]?.stringValue ?? "word"
+        let baseDifficulty = row["difficulty"]?.doubleValue ?? 0
+        let existing = scheduleRows()[termID]
+        let remembered = feedback == .remembered
+        let stability: Double
+        let difficulty: Double
+        if remembered {
+            let base = existing?.stability
+                ?? ((row["translate_count"]?.intValue ?? 0) >= 3 ? 7 : 3)
+            stability = min(90, max(3, base * 2))
+            difficulty = max(0, (existing?.difficulty ?? baseDifficulty) - 0.15)
+        } else {
+            stability = max(1, (existing?.stability ?? 2) / 2)
+            difficulty = min(1, (existing?.difficulty ?? baseDifficulty) + 0.20)
+        }
+        let next = now.addingTimeInterval(stability * 86400)
+        let reviewCount = (existing?.reviewCount ?? 0) + 1
+        let failCount = (existing?.failCount ?? 0) + (remembered ? 0 : 1)
+        let eventID = UUID().uuidString
+        let translation = latestTranslations()[termID]?.translation ?? ""
+        try db.transaction {
+            _ = try db.execute(
+                """
+                INSERT INTO behavior_events
+                (id, type, text, occurred_at, recorded_at, entry, source_lang,
+                 category, trigger, request_id, source, action, term_id,
+                 surface, lemma, lang, translation_text, result)
+                VALUES(?, ?, ?, ?, ?, 'learning', ?, ?, 'manual', ?,
+                       'learning', ?, ?, ?, ?, ?, ?, 'success');
+                """,
+                [.text(eventID),
+                 .text(remembered ? "review_pass" : "review_fail"),
+                 .text(lemma), .double(now.timeIntervalSince1970),
+                 .double(now.timeIntervalSince1970), .text(lang), .text(kind),
+                 .text(eventID),
+                 .text(remembered ? "review_pass" : "review_fail"),
+                 .text(termID), .text(lemma), .text(lemma), .text(lang),
+                 .text(translation)])
+            _ = try db.execute(
+                """
+                INSERT INTO review_schedule
+                (term_id, algorithm, next_review_at, stability, difficulty,
+                 review_count, fail_count, updated_at)
+                VALUES(?, 'simple', ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(term_id) DO UPDATE SET
+                    algorithm = excluded.algorithm,
+                    next_review_at = excluded.next_review_at,
+                    stability = excluded.stability,
+                    difficulty = excluded.difficulty,
+                    review_count = excluded.review_count,
+                    fail_count = excluded.fail_count,
+                    updated_at = excluded.updated_at;
+                """,
+                [.text(termID), .double(next.timeIntervalSince1970),
+                 .double(stability), .double(difficulty),
+                 .int(reviewCount), .int(failCount),
+                 .double(now.timeIntervalSince1970)])
+        }
+        try recomputeTerm(termID, now: now)
+        return ReviewOutcome(nextReviewAt: next, stabilityDays: stability,
+                             difficulty: difficulty,
+                             reviewCount: reviewCount, failCount: failCount)
+    }
 
     // MARK: 删除 / 导出（用户可控，级联一致）
 
@@ -788,11 +1067,23 @@ final class MemoryQueryService {
         return detail
     }
 
-    /// 接口 5：到期复习（V1 简单间隔 1/3/7/14 天，algorithm=simple；FSRS 阶段四）
+    /// 接口 5：到期复习（review_schedule 优先；无排期用简单间隔）
     func dueReviews(limit: Int = 50, now: Date = Date()) -> [DueReview] {
         guard settings.retrievalEnabled else { return [] }
+        let schedules = ((try? db.query(
+            "SELECT term_id, next_review_at FROM review_schedule;")) ?? [])
+            .reduce(into: [String: Date]()) { result, row in
+                if let id = row["term_id"]?.stringValue {
+                    result[id] = Date(timeIntervalSince1970:
+                        row["next_review_at"]?.doubleValue ?? 0)
+                }
+            }
         return allStates()
             .compactMap { st -> DueReview? in
+                if let next = schedules[st.termID] {
+                    guard next <= now else { return nil }
+                    return DueReview(state: st, nextReviewAt: next)
+                }
                 guard st.translateCount >= 2 || st.distinctDays >= 2,
                       let last = st.lastSeenAt else { return nil }
                 let intervalDays: Double

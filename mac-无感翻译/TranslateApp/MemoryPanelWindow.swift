@@ -54,11 +54,20 @@ final class MemoryPanelWindowController: NSWindowController,
     private let candidatePopup = NSPopUpButton()
     private let candidateLabel = NSTextField(labelWithString: "待确认候选：加载中…")
     private var candidates: [TeachCandidate] = []
+    private let learningSummaryLabel = NSTextField(labelWithString: "今日复习：加载中…")
+    private let reviewCardLabel = NSTextField(labelWithString: "")
+    private let revealReviewButton = NSButton(title: "显示译法", target: nil, action: nil)
+    private let rememberedButton = NSButton(title: "记得", target: nil, action: nil)
+    private let forgottenButton = NSButton(title: "不记得", target: nil, action: nil)
+    private var reviewQueue: [ReviewCard] = []
+    private var reviewRevealed = false
     private var rows: [TermState] = []
     private var rootView: NSView?
     /// 嵌入侧边栏壳时取内容视图（独立窗口仍可用）
     var embeddableContentView: NSView? { rootView }
-    func refresh() { refreshSettings(); refreshCandidates(); runSearch() }
+    func refresh() {
+        refreshSettings(); refreshCandidates(); refreshLearning(); runSearch()
+    }
     private var selectedTermID: String?
     private var reloadGeneration = 0
 
@@ -72,6 +81,7 @@ final class MemoryPanelWindowController: NSWindowController,
         buildUI()
         refreshSettings()
         refreshCandidates()
+        refreshLearning()
         runSearch()
     }
 
@@ -121,6 +131,39 @@ final class MemoryPanelWindowController: NSWindowController,
         candidateRow.orientation = .horizontal
         candidateRow.spacing = DesignSystem.space8
 
+        learningSummaryLabel.font = DesignSystem.secondaryButtonFont
+        learningSummaryLabel.lineBreakMode = .byWordWrapping
+        learningSummaryLabel.usesSingleLineMode = false
+        learningSummaryLabel.cell?.wraps = true
+        reviewCardLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        reviewCardLabel.lineBreakMode = .byWordWrapping
+        reviewCardLabel.usesSingleLineMode = false
+        reviewCardLabel.cell?.wraps = true
+        revealReviewButton.target = self
+        revealReviewButton.action = #selector(revealReview)
+        rememberedButton.target = self
+        rememberedButton.action = #selector(markRemembered)
+        forgottenButton.target = self
+        forgottenButton.action = #selector(markForgotten)
+        for button in [revealReviewButton, rememberedButton, forgottenButton] {
+            button.bezelStyle = .rounded
+            button.isEnabled = false
+        }
+        let reviewButtons = NSStackView(views: [revealReviewButton,
+                                                rememberedButton,
+                                                forgottenButton])
+        reviewButtons.orientation = .horizontal
+        reviewButtons.spacing = DesignSystem.space8
+        let reviewTitle = DesignSystem.sidebarTitle("今日复习")
+        let reviewStack = NSStackView(views: [reviewTitle,
+                                              learningSummaryLabel,
+                                              reviewCardLabel,
+                                              reviewButtons])
+        reviewStack.orientation = .vertical
+        reviewStack.alignment = .leading
+        reviewStack.spacing = DesignSystem.space8
+        let reviewCard = DesignSystem.card(reviewStack)
+
         let columns: [(String, String, CGFloat)] = [
             ("lemma", "词条", 220), ("lang", "语言", 56),
             ("translate", "翻译", 56), ("requery", "再查", 56),
@@ -143,7 +186,7 @@ final class MemoryPanelWindowController: NSWindowController,
         scroll.documentView = tableView
         // 词条区内部滚动、随窗口伸缩，不无限撑长（§4.12）
         scroll.heightAnchor.constraint(
-            greaterThanOrEqualToConstant: 160).isActive = true
+            greaterThanOrEqualToConstant: 120).isActive = true
         scroll.setContentHuggingPriority(.defaultLow, for: .vertical)
 
         detailLabel.font = DesignSystem.hintFont
@@ -199,8 +242,8 @@ final class MemoryPanelWindowController: NSWindowController,
         let pageTitle = DesignSystem.pageTitle("我的记忆")
         let pageHint = DesignSystem.pageDescription(
             "Wuglow 了解你什么：待确认候选确认后才生效，词条次数只是行为事实，不代表掌握程度。")
-        let stack = NSStackView(views: [pageTitle, pageHint, filterRow,
-                                        quickRow, candidateLabel,
+        let stack = NSStackView(views: [pageTitle, pageHint, reviewCard,
+                                        filterRow, quickRow, candidateLabel,
                                         candidateRow, scroll,
                                         detailLabel, privacyRow, dangerRow])
         stack.orientation = .vertical
@@ -218,6 +261,13 @@ final class MemoryPanelWindowController: NSWindowController,
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
                                           constant: -30),
             pageHint.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            reviewCard.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            reviewStack.widthAnchor.constraint(
+                equalTo: reviewCard.widthAnchor, constant: -40),
+            learningSummaryLabel.widthAnchor.constraint(
+                equalTo: reviewStack.widthAnchor),
+            reviewCardLabel.widthAnchor.constraint(
+                equalTo: reviewStack.widthAnchor),
             filterRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
             detailLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -233,6 +283,78 @@ final class MemoryPanelWindowController: NSWindowController,
         rootView = stack
     }
 
+
+
+    // MARK: 学习闭环（主动回忆，默认不推送、不弹窗）
+
+    private func refreshLearning(message: String? = nil) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let service = DataLayer.shared.memoryService
+            let queue = service?.learningQueue() ?? []
+            let summary = service?.learningSummary() ?? LearningSummary()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.reviewQueue = queue
+                self.reviewRevealed = false
+                self.learningSummaryLabel.stringValue =
+                    "\(summary.emptyMessage) · 今日已复习 \(summary.reviewedToday)"
+                    + "（记得 \(summary.rememberedToday) / 不记得 \(summary.forgottenToday)）"
+                    + " · 稳定间隔 \(summary.stableCount) 个"
+                    + (message.map { " · \($0)" } ?? "")
+                self.renderReviewCard()
+            }
+        }
+    }
+
+    private func renderReviewCard() {
+        guard let card = reviewQueue.first else {
+            reviewCardLabel.stringValue =
+                "暂无待复习词条。翻译并跨天再查后，到期词会出现在这里。"
+            revealReviewButton.isEnabled = false
+            rememberedButton.isEnabled = false
+            forgottenButton.isEnabled = false
+            return
+        }
+        let answer = reviewRevealed
+            ? "\n译法：\(card.translation)\n\(card.context)"
+            : "\n先在心里想一想，再点「显示译法」。"
+        reviewCardLabel.stringValue =
+            "\(card.state.lemma)  ·  \(card.reason)\(answer)"
+        revealReviewButton.isEnabled = !reviewRevealed
+        rememberedButton.isEnabled = reviewRevealed
+        forgottenButton.isEnabled = reviewRevealed
+    }
+
+    @objc private func revealReview() {
+        reviewRevealed = true
+        renderReviewCard()
+    }
+
+    @objc private func markRemembered() { recordReview(.remembered) }
+    @objc private func markForgotten() { recordReview(.forgotten) }
+
+    private func recordReview(_ feedback: ReviewFeedback) {
+        guard let card = reviewQueue.first else { return }
+        revealReviewButton.isEnabled = false
+        rememberedButton.isEnabled = false
+        forgottenButton.isEnabled = false
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let outcome = try? DataLayer.shared.memoryService?
+                .recordReview(termID: card.state.termID, feedback: feedback)
+            DispatchQueue.main.async {
+                let days = outcome.map {
+                    max(1, Int($0.stabilityDays.rounded()))
+                } ?? 1
+                self?.refreshLearning(
+                    message: outcome == nil
+                        ? "记忆采集已关闭，本次未记录"
+                        : (feedback == .remembered
+                            ? "已记下，下次约 \(days) 天后复习"
+                            : "已记下，约 \(days) 天后再看"))
+                self?.runSearch()
+            }
+        }
+    }
 
     // MARK: 待确认候选（系统推断，未确认不生效；拒绝永久忽略）
 

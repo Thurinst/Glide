@@ -607,6 +607,53 @@ do {
     check(query.termDetail(termID: "stability|en")?.state.distinctDays == 2,
           "v1 distinct days cross-day")
 
+    // 总步骤 5 学习闭环：到期/难记队列、主动回忆反馈、调度与持久化
+    for (word, translation) in [("torque", "扭矩"), ("calibration", "标定")] {
+        _ = try mstats.recordTranslationSuccessSync(
+            text: word, sourceLang: "en", targetLang: "zh",
+            entry: "selection", translationText: translation,
+            occurredAt: Date().addingTimeInterval(-5 * 86400))
+        _ = try mstats.recordTranslationSuccessSync(
+            text: word, sourceLang: "en", targetLang: "zh",
+            entry: "main_window", translationText: translation,
+            occurredAt: Date().addingTimeInterval(-4 * 86400))
+    }
+    let queue = mem.learningQueue()
+    check(queue.contains { $0.state.lemma == "torque" && $0.translation == "扭矩" },
+          "learn queue includes due term with answer")
+    check(mem.learningSummary().dueToday >= 2,
+          "learn summary due today")
+    let remembered = try mem.recordReview(termID: "torque|en",
+                                          feedback: .remembered)
+    check((remembered?.stabilityDays ?? 0) >= 6
+          && (remembered?.nextReviewAt ?? .distantPast) > Date().addingTimeInterval(5 * 86400),
+          "learn remembered extends interval")
+    check(!mem.learningQueue().contains { $0.state.lemma == "torque" },
+          "learn remembered leaves queue")
+    let forgotten = try mem.recordReview(termID: "calibration|en",
+                                         feedback: .forgotten)
+    check(forgotten?.failCount == 1 && (forgotten?.stabilityDays ?? 99) <= 1,
+          "learn forgotten shortens interval and counts fail")
+    let summaryAfterReview = mem.learningSummary()
+    check(summaryAfterReview.reviewedToday == 2
+          && summaryAfterReview.rememberedToday == 1
+          && summaryAfterReview.forgottenToday == 1,
+          "learn summary reviewed today split")
+    check((try mdb.query(
+        "SELECT COUNT(*) AS c FROM behavior_events WHERE action IN ('review_pass','review_fail');")
+        .first?["c"]?.intValue ?? 0) == 2,
+          "learn feedback events persisted")
+    check(LearningSummary().emptyMessage.contains("暂无待复习"),
+          "learn empty state message")
+    // 重启持久化：新 DataLayer 打开同一目录，排期与今日统计仍在
+    let reopened = DataLayer()
+    try reopened.bootstrap(directory: mdir, legacyHistory: mdir + "/none.json")
+    check(reopened.memoryService?.learningSummary().reviewedToday == 2,
+          "learn summary survives restart")
+    check(!(reopened.memoryService?.learningQueue()
+        .contains { $0.state.lemma == "torque" } ?? true),
+          "learn schedule survives restart")
+
     // 五查询接口 + 检索过滤
     let profile = query.profile(windowDays: 30)
     check(profile.translateCount >= 8 && profile.termCount >= 4
