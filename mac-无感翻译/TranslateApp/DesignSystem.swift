@@ -236,7 +236,7 @@ enum DesignSystem {
 
     /// 换行标签：宽度由父容器决定，文本再长也只增高、不撑宽。
     static func wrappingLabel(_ text: String, font: NSFont,
-                              color: NSColor = text) -> NSTextField {
+                              color: NSColor = .labelColor) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = font
         label.textColor = color
@@ -252,7 +252,7 @@ enum DesignSystem {
 
     /// 单行截断标签：表格/列表用，完整文本靠详情区或 tooltip。
     static func truncatingLabel(_ text: String, font: NSFont,
-                                color: NSColor = text) -> NSTextField {
+                                color: NSColor = .labelColor) -> NSTextField {
         let label = NSTextField(labelWithString: text)
         label.font = font
         label.textColor = color
