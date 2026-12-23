@@ -99,8 +99,15 @@ struct MemoryProfile {
     var lastUpdated: Date?
 }
 
+struct TermPresentation {
+    var translation: String = ""
+    var context: String = ""
+    var source: String = ""
+}
+
 struct TermDetail {
     var state: TermState
+    var presentation = TermPresentation()
     var contexts: [(app: String, count: Int64, lastSeenAt: Date?)] = []
     var recentEvents: [(action: String, source: String, at: Date)] = []
     var evidenceSummary: String { state.evidenceSummary }
@@ -560,7 +567,9 @@ final class MemoryService {
         for row in states {
             let termID = row["term_id"]?.stringValue ?? ""
             let kind = row["kind"]?.stringValue ?? "word"
-            guard kind == "word" || kind == "phrase",
+            // 自动到期只收词/短语；用户手动加入的长句/段落也必须能复习
+            let manuallyScheduled = schedules[termID] != nil
+            guard kind == "word" || kind == "phrase" || manuallyScheduled,
                   let answer = translations[termID], !answer.translation.isEmpty
             else { continue }
             var st = TermState()
@@ -635,6 +644,46 @@ final class MemoryService {
             "SELECT COUNT(*) AS c FROM review_schedule WHERE stability >= 14;"))?
             .first?["c"]?.intValue ?? 0)
         return summary
+    }
+
+    /// 词条详情展示译法：纠错 > 已确认术语 > 最近翻译（latestTranslations 已按此合并）。
+    func presentation(termID: String) -> TermPresentation {
+        guard let answer = latestTranslations()[termID] else {
+            return TermPresentation()
+        }
+        return TermPresentation(translation: answer.translation,
+                                context: answer.context,
+                                source: answer.context)
+    }
+
+    /// 用户从词条详情主动加入今日复习：排期设为现在，保留既有复习计数。
+    /// 无可用译法或采集关闭时返回 false，UI 必须给出可见原因。
+    @discardableResult
+    func addToTodayReview(termID: String, now: Date = Date()) throws -> Bool {
+        guard settings.collectEnabled, settings.retrievalEnabled,
+              presentation(termID: termID).translation.isEmpty == false,
+              (try? db.query("SELECT term_id FROM term_state WHERE term_id = ?;",
+                             [.text(termID)]))?.first != nil
+        else { return false }
+        let existing = scheduleRows()[termID]
+        _ = try db.execute(
+            """
+            INSERT INTO review_schedule
+            (term_id, algorithm, next_review_at, stability, difficulty,
+             review_count, fail_count, updated_at)
+            VALUES(?, 'simple', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(term_id) DO UPDATE SET
+                next_review_at = excluded.next_review_at,
+                updated_at = excluded.updated_at;
+            """,
+            [.text(termID), .double(now.timeIntervalSince1970),
+             .double(max(1, existing?.stability ?? 1)),
+             .double(existing?.difficulty ?? 0),
+             .int(existing?.reviewCount ?? 0),
+             .int(existing?.failCount ?? 0),
+             .double(now.timeIntervalSince1970)])
+        return learningQueue(limit: 1000, now: now)
+            .contains { $0.state.termID == termID }
     }
 
     /// 主动回忆反馈真实写回：L0 事件 + review_schedule 调度 + L1 重算。

@@ -249,3 +249,49 @@ enum ProductIdentity {
         "越用越懂你的个人 AI 翻译助手：翻译、记忆与偏好都在本地，"
         + "由你查看、确认与删除。"
 }
+
+// MARK: 记忆页任务流与长文本布局（纯逻辑，可单测）
+
+enum MemoryFlow {
+    static let steps = [
+        "第一步：今日复习",
+        "第二步：选词条看详情，加入今日复习",
+    ]
+    static let moreTitle = "更多 / 管理记忆"
+    static let candidateDestination =
+        "确认后会进入已记住的译法（默认译法），以后翻译优先使用；拒绝后不再提议。"
+    static func candidateButtonTitle(status: String) -> String {
+        switch status {
+        case "pending": return "确认设为默认译法"
+        case "accepted": return "已是默认译法"
+        case "rejected": return "已拒绝，不再提议"
+        default: return "暂无待确认候选"
+        }
+    }
+    static func candidateStatusText(status: String) -> String {
+        switch status {
+        case "pending": return "系统已提议这个译法，确认后进入已记住的译法。"
+        case "accepted": return "这个译法已确认，已在已记住的译法里生效。"
+        case "rejected": return "你已拒绝这个提议，系统不会再提。"
+        default: return "暂无待确认候选：同一译法多次出现后系统才会提议；你也可以点「纠正译法」直接指定。"
+        }
+    }
+}
+
+enum LongTextLayout {
+    /// 表格/列表只显示截断文本，完整内容进详情区换行滚动。
+    static func truncated(_ text: String, limit: Int = 80) -> String {
+        let oneLine = text.replacingOccurrences(of: "\n", with: " ")
+        guard oneLine.count > limit else { return oneLine }
+        return String(oneLine.prefix(max(1, limit - 1))) + "…"
+    }
+    /// 内容区可用宽度：窗口宽减页面内边距，永不为负、不随文本变长。
+    static func contentWidth(windowWidth: CGFloat, pageInset: CGFloat = 30) -> CGFloat {
+        max(0, windowWidth - pageInset * 2)
+    }
+    /// 控件首选宽不得超过内容区（窄窗时收缩而不是撑窗）。
+    static func flexibleWidth(preferred: CGFloat, available: CGFloat,
+                              minimum: CGFloat = 120) -> CGFloat {
+        min(preferred, max(minimum, available))
+    }
+}

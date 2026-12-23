@@ -115,9 +115,8 @@ final class SettingsWindowController: NSWindowController {
     // MARK: UI 搭建
 
     private func sectionHeader(_ title: String) -> NSView {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = .labelColor
+        let label = DesignSystem.truncatingLabel(
+            title, font: .systemFont(ofSize: 13, weight: .semibold))
         let divider = NSBox()
         divider.boxType = .separator
         divider.translatesAutoresizingMaskIntoConstraints = false
@@ -137,16 +136,15 @@ final class SettingsWindowController: NSWindowController {
         l.usesSingleLineMode = false
         l.cell?.wraps = true
         l.maximumNumberOfLines = 0
-        // 关键：不给最大布局宽度时 label 按整串固有宽度排版，长说明一行溢出不换行；
-        // 窗口宽 560，内容区约 496，tabView 里再把 hint 宽度钉到 stack 宽度双保险
-        l.preferredMaxLayoutWidth = 496
+        // 宽度由 tab 内容区决定（钉满 stack），长说明自动换行不撑窗
         l.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return l
     }
 
     private func row(_ title: String, _ view: NSView) -> NSView {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 13)
+        let label = DesignSystem.wrappingLabel(
+            title, font: .systemFont(ofSize: 13))
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let r = NSStackView(views: [label, view])
         r.orientation = .horizontal
         r.spacing = 8
@@ -183,10 +181,11 @@ final class SettingsWindowController: NSWindowController {
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -20),
             stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -18),
-            doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
-            doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.heightAnchor),
+            doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
         ])
-        // 说明文字（hint 等 NSTextField）宽度钉满内容区，超长自动换行，不再一行溢出
+        // 说明文字宽度钉满内容区；所有控件可压缩，长说明/长选项只能换行或收缩
+        DesignSystem.preventIntrinsicStretch(stack)
         for view in views {
             // 原型卡片内行项目满宽左对齐；短内容也不靠左下漂移
             if view is NSTextField || view is NSStackView {
@@ -228,7 +227,7 @@ final class SettingsWindowController: NSWindowController {
             }
             popup.target = self
             popup.action = #selector(saveAll)
-            popup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+            DesignSystem.flexibleWidth(popup, preferred: 300)
             return ids
         }
         chineseVoiceIDs = fillVoicePopup(chineseVoicePopup, prefix: "zh")
@@ -240,17 +239,19 @@ final class SettingsWindowController: NSWindowController {
         speechEnginePopup.addItems(withTitles: ["系统语音（离线免费）", "DeepSeek 语音（联网收费）"])
         speechEnginePopup.target = self
         speechEnginePopup.action = #selector(saveAll)
-        speechEnginePopup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        DesignSystem.flexibleWidth(speechEnginePopup, preferred: 300)
         deepSeekVoicePopup.addItems(withTitles: ["stella（女声）", "tide（男声）"])
         deepSeekVoicePopup.target = self
         deepSeekVoicePopup.action = #selector(saveAll)
-        deepSeekVoicePopup.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        DesignSystem.flexibleWidth(deepSeekVoicePopup, preferred: 300)
         let deepSeekPreviewBtn = NSButton(title: "试听", target: self, action: #selector(previewDeepSeekVoice))
         deepSeekPreviewBtn.bezelStyle = .rounded
-        deepSeekKeyField.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        DesignSystem.flexibleWidth(deepSeekKeyField, preferred: 300)
         func voiceRow(_ title: String, _ popup: NSPopUpButton, _ preview: NSView) -> NSView {
-            let label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: 13)
+            let label = DesignSystem.wrappingLabel(
+                title, font: .systemFont(ofSize: 13))
+            popup.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            preview.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             let r = NSStackView(views: [label, popup, preview])
             r.orientation = .horizontal
             r.spacing = 8
@@ -296,10 +297,10 @@ final class SettingsWindowController: NSWindowController {
             check.target = self
             check.action = #selector(engineChanged)
         }
-        apiBaseField.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        apiKeyField.widthAnchor.constraint(equalToConstant: 340).isActive = true
-        modelField.widthAnchor.constraint(equalToConstant: 200).isActive = true
-        deepLKeyField.widthAnchor.constraint(equalToConstant: 340).isActive = true
+        DesignSystem.flexibleWidth(apiBaseField, preferred: 340)
+        DesignSystem.flexibleWidth(apiKeyField, preferred: 340)
+        DesignSystem.flexibleWidth(modelField, preferred: 200)
+        DesignSystem.flexibleWidth(deepLKeyField, preferred: 340)
         targetPopup.addItems(withTitles: ["自动（有中文→英文，否则→中文）", "固定译成中文", "固定译成英文"])
         targetPopup.target = self
         targetPopup.action = #selector(saveAll)
@@ -338,8 +339,8 @@ final class SettingsWindowController: NSWindowController {
         iconView.imageScaling = .scaleProportionallyUpOrDown
         iconView.widthAnchor.constraint(equalToConstant: 72).isActive = true
         iconView.heightAnchor.constraint(equalToConstant: 72).isActive = true
-        let nameLabel = NSTextField(labelWithString: "无感翻译 Wuglow")
-        nameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
+        let nameLabel = DesignSystem.truncatingLabel(
+            "无感翻译 Wuglow", font: .systemFont(ofSize: 20, weight: .semibold))
         let shortVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
         let buildVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
         let versionText = (buildVersion.isEmpty || buildVersion == shortVersion)
@@ -347,9 +348,9 @@ final class SettingsWindowController: NSWindowController {
         _ = versionText
         // 版本号只读展示
         let versionLabel = VersionLabelView()
-        let authorLabel = NSTextField(labelWithString: "作者：Pudding")
-        authorLabel.font = .systemFont(ofSize: 13)
-        authorLabel.textColor = .secondaryLabelColor
+        let authorLabel = DesignSystem.truncatingLabel(
+            "作者：Pudding", font: .systemFont(ofSize: 13),
+            color: .secondaryLabelColor)
         let aboutTextStack = NSStackView(views: [nameLabel, versionLabel, authorLabel])
         aboutTextStack.orientation = .vertical
         aboutTextStack.alignment = .leading

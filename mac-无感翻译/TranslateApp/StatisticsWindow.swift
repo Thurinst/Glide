@@ -58,6 +58,7 @@ final class StatisticsWindowController: NSWindowController,
         button.bezelStyle = .rounded
         button.font = .systemFont(ofSize: 20, weight: .semibold)
         button.toolTip = "查看\(kind.title) ›（\(caption)）"
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.heightAnchor.constraint(
             greaterThanOrEqualToConstant: 64).isActive = true
@@ -73,6 +74,8 @@ final class StatisticsWindowController: NSWindowController,
         label.lineBreakMode = .byWordWrapping
         label.usesSingleLineMode = false
         label.cell?.wraps = true
+        label.maximumNumberOfLines = 0
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -81,6 +84,8 @@ final class StatisticsWindowController: NSWindowController,
         guard let content = window?.contentView else { return }
         rangeControl.target = self
         rangeControl.action = #selector(rangeChanged)
+        rangeControl.segmentDistribution = .fillEqually
+        rangeControl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         rangeControl.translatesAutoresizingMaskIntoConstraints = false
 
         // 四指标卡：数字 + 口径说明 + 查看明细 affordance，全部可点
@@ -113,27 +118,36 @@ final class StatisticsWindowController: NSWindowController,
         distributionLabel.lineBreakMode = .byWordWrapping
         distributionLabel.usesSingleLineMode = false
         distributionLabel.cell?.wraps = true
+        distributionLabel.maximumNumberOfLines = 0
+        distributionLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         distributionLabel.translatesAutoresizingMaskIntoConstraints = false
 
         drilldownTitleLabel.font = DesignSystem.sidebarTitleFont
+        drilldownTitleLabel.lineBreakMode = .byTruncatingTail
+        drilldownTitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         drilldownTitleLabel.translatesAutoresizingMaskIntoConstraints = false
         drilldownNoteLabel.font = DesignSystem.hintFont
         drilldownNoteLabel.textColor = DesignSystem.secondaryText
         drilldownNoteLabel.lineBreakMode = .byWordWrapping
         drilldownNoteLabel.usesSingleLineMode = false
         drilldownNoteLabel.cell?.wraps = true
+        drilldownNoteLabel.maximumNumberOfLines = 0
+        drilldownNoteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         drilldownNoteLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let textCol = NSTableColumn(
             identifier: NSUserInterfaceItemIdentifier("text"))
         textCol.title = "内容"
+        textCol.width = 360; textCol.minWidth = 140; textCol.maxWidth = 10000
         let detailCol = NSTableColumn(
             identifier: NSUserInterfaceItemIdentifier("detail"))
         detailCol.title = "明细"
+        detailCol.width = 180; detailCol.minWidth = 90; detailCol.maxWidth = 320
         drilldownTable.addTableColumn(textCol)
         drilldownTable.addTableColumn(detailCol)
         drilldownTable.dataSource = self
         drilldownTable.delegate = self
+        DesignSystem.configureTable(drilldownTable)
         drilldownTable.usesAlternatingRowBackgroundColors = true
         drilldownTable.rowHeight = 24
         let tableScroll = NSScrollView()
@@ -149,6 +163,11 @@ final class StatisticsWindowController: NSWindowController,
         emptyLabel.font = DesignSystem.emptySubtitleFont
         emptyLabel.textColor = DesignSystem.secondaryText
         emptyLabel.alignment = .center
+        emptyLabel.lineBreakMode = .byWordWrapping
+        emptyLabel.usesSingleLineMode = false
+        emptyLabel.cell?.wraps = true
+        emptyLabel.maximumNumberOfLines = 0
+        emptyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         emptyLabel.isHidden = true
 
@@ -157,6 +176,8 @@ final class StatisticsWindowController: NSWindowController,
         footnoteLabel.lineBreakMode = .byWordWrapping
         footnoteLabel.usesSingleLineMode = false
         footnoteLabel.cell?.wraps = true
+        footnoteLabel.maximumNumberOfLines = 0
+        footnoteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
 
         let title = DesignSystem.pageTitle("使用统计")
@@ -181,6 +202,7 @@ final class StatisticsWindowController: NSWindowController,
                                             constant: -30),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
                                           constant: -DesignSystem.space16),
+            rangeControl.widthAnchor.constraint(equalTo: stack.widthAnchor),
             cardRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             desc.widthAnchor.constraint(equalTo: stack.widthAnchor),
             distributionLabel.widthAnchor.constraint(
@@ -303,12 +325,11 @@ final class StatisticsWindowController: NSWindowController,
         guard row < drilldownRows.count,
               let id = tableColumn?.identifier.rawValue else { return nil }
         let item = drilldownRows[row]
-        let field = NSTextField(labelWithString:
-            id == "text" ? item.text : item.detail)
-        field.font = DesignSystem.secondaryButtonFont
-        field.textColor = id == "text"
-            ? DesignSystem.text : DesignSystem.secondaryText
-        field.lineBreakMode = .byTruncatingTail
+        let field = DesignSystem.truncatingLabel(
+            LongTextLayout.truncated(id == "text" ? item.text : item.detail,
+                                     limit: 80),
+            font: DesignSystem.secondaryButtonFont,
+            color: id == "text" ? DesignSystem.text : DesignSystem.secondaryText)
         field.toolTip = item.text
         return field
     }

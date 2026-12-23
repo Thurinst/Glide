@@ -655,6 +655,42 @@ do {
     check(!(reopened.memoryService?.learningQueue()
         .contains { $0.state.lemma == "torque" } ?? true),
           "learn schedule survives restart")
+    // 无到期词时手动加入：今天刚查一次的词不在队列，加入后立刻出现
+    _ = try mstats.recordTranslationSuccessSync(
+        text: "brake", sourceLang: "en", targetLang: "zh",
+        entry: "main_window", translationText: "刹车")
+    check(!mem.learningQueue().contains { $0.state.lemma == "brake" },
+          "learn manual add starts outside queue")
+    check(try mem.addToTodayReview(termID: "brake|en"),
+          "learn manual add to today review")
+    check(mem.learningQueue().contains {
+        $0.state.lemma == "brake" && $0.translation == "刹车" },
+          "learn manual added term appears in queue")
+    // 长句/段落手动加入也必须能复习（自动到期仍只收词/短语）
+    let longSentence = "this is a very long sentence that should wrap inside the detail area instead of stretching the whole window"
+    _ = try mstats.recordTranslationSuccessSync(
+        text: longSentence, sourceLang: "en", targetLang: "zh",
+        entry: "main_window", translationText: "这是一句很长的句子，应该在详情区换行。")
+    let longID = mem.learningQueue(limit: 1000).first {
+        $0.state.lemma == longSentence }?.state.termID
+    check(longID == nil, "learn long sentence not auto due")
+    let longTermID = MemoryService.termID(
+        lemma: longSentence, lang: "en", category: "sentence",
+        sentenceHash: MemoryService.sentenceHash(for: longSentence))
+    check(try mem.addToTodayReview(termID: longTermID),
+          "learn long sentence manual add")
+    check(mem.learningQueue(limit: 1000).contains {
+        $0.state.lemma == longSentence },
+          "learn long sentence appears after manual add")
+    check(try mem.addToTodayReview(termID: "nonexistent|en") == false,
+          "learn manual add unknown term rejected")
+    // 详情译法优先级：纠错 > 已确认术语 > 最近翻译
+    _ = try mlayer.memory?.teachCorrection(
+        original: "brake", wrong: "刹车", correct: "制动", domain: "通用")
+    check(mem.presentation(termID: "brake|en").translation == "制动",
+          "detail presentation correction wins")
+    check(mem.presentation(termID: "torque|en").translation == "扭矩",
+          "detail presentation recent translation fallback")
 
     // 五查询接口 + 检索过滤
     let profile = query.profile(windowDays: 30)
@@ -1143,8 +1179,18 @@ do {
     check(pending.count == 1 && pending.first?.term == "torque"
           && pending.first?.translation == "扭矩",
           "teach candidate pending readable")
+    check(tm.candidateStatus(termID: "torque|en") == "pending"
+          && tm.pendingCandidate(termID: "torque|en")?.id == pending[0].id,
+          "teach candidate status pending for detail")
+    check(tm.candidateStatus(termID: "volume|en") == "none",
+          "teach candidate status none for taught term")
     // 确认 -> glossary 生效 + user_confirmed
-    try tm.confirmCandidate(id: pending[0].id)
+    check(try tm.confirmCandidate(id: pending[0].id),
+          "teach candidate confirm returns true")
+    check(tm.candidateStatus(termID: "torque|en") == "accepted",
+          "teach candidate status accepted after confirm")
+    check(try tm.confirmCandidate(id: pending[0].id) == false,
+          "teach candidate double confirm returns false")
     check(tm.glossary(term: "torque")?.translation == "扭矩",
           "teach candidate confirm writes glossary")
     check(tm.pendingCandidates().isEmpty, "teach candidate confirmed leaves pending")
@@ -1171,7 +1217,14 @@ do {
     check(try tm.generateCandidates() == 1, "teach second candidate generated")
     let clutch = tm.pendingCandidates().first
     check(clutch?.term == "clutch", "teach clutch candidate pending")
-    if let clutch { try tm.rejectCandidate(id: clutch.id) }
+    if let clutch {
+        check(try tm.rejectCandidate(id: clutch.id),
+              "teach candidate reject returns true")
+        check(try tm.rejectCandidate(id: clutch.id) == false,
+              "teach candidate double reject returns false")
+    }
+    check(tm.candidateStatus(termID: "clutch|en") == "rejected",
+          "teach candidate status rejected")
     let regenerated = try tm.generateCandidates()
     check(tm.pendingCandidates().isEmpty && regenerated == 0,
           "teach rejected candidate never regenerated")
@@ -1313,6 +1366,33 @@ do {
     check(SoulPreferences.keys.count == 6, "ui soul stable keys")
     check(StatisticsDrilldown.allCases.count == 4,
           "ui drilldown four metrics")
+    // 记忆页四步与候选去向文案
+    check(MemoryFlow.steps.count == 2
+          && MemoryFlow.steps[0].contains("今日复习")
+          && MemoryFlow.moreTitle.contains("管理记忆"),
+          "ui memory flow two steps plus more")
+    check(MemoryFlow.candidateDestination.contains("已记住的译法"),
+          "ui candidate destination explained")
+    check(MemoryFlow.candidateButtonTitle(status: "pending")
+            .contains("默认译法")
+          && MemoryFlow.candidateButtonTitle(status: "none")
+            .contains("暂无")
+          && MemoryFlow.candidateStatusText(status: "accepted")
+            .contains("已确认"),
+          "ui candidate button states explained")
+    // 长文本布局逻辑：截断、内容宽、控件收缩
+    let longText = String(repeating: "长", count: 200)
+    check(LongTextLayout.truncated(longText, limit: 80).count == 80
+          && LongTextLayout.truncated(longText, limit: 80).hasSuffix("…"),
+          "ui long text truncated for table")
+    check(LongTextLayout.truncated("a\nb", limit: 80) == "a b",
+          "ui long text newline flattened")
+    check(LongTextLayout.contentWidth(windowWidth: 720) == 660
+          && LongTextLayout.contentWidth(windowWidth: 40) == 0,
+          "ui content width bounded by window")
+    check(LongTextLayout.flexibleWidth(preferred: 340, available: 200) == 200
+          && LongTextLayout.flexibleWidth(preferred: 340, available: 800) == 340,
+          "ui flexible width shrinks in narrow window")
 
     // 下钻查询与指标同窗同表
     let tmp4 = NSTemporaryDirectory() + "wuglow-ui-\(UUID().uuidString)"

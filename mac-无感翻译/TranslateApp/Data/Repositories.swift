@@ -334,11 +334,29 @@ final class MemoryRepository {
         return id
     }
 
-    /// 用户确认候选 -> 转为有效记忆（user_confirmed）。
-    func confirmCandidate(id: String) throws {
+    /// 某词条候选状态：pending / accepted / rejected / none（UI 据此说清按钮去向）。
+    func candidateStatus(termID: String) -> String {
+        let rows = (try? db.query(
+            """
+            SELECT status FROM memory_points
+            WHERE term_id = ? AND type = 'candidate:term_translation'
+            ORDER BY created_at DESC LIMIT 1;
+            """, [.text(termID)])) ?? []
+        return rows.first?["status"]?.stringValue ?? "none"
+    }
+
+    func pendingCandidate(termID: String) -> TeachCandidate? {
+        pendingCandidates(limit: 200).first { $0.termID == termID }
+    }
+
+    /// 用户确认候选 -> 转为有效记忆（user_confirmed）+ glossary 默认译法。
+    /// 返回是否真的确认了一条待确认候选，UI 不得在无候选时假装成功。
+    @discardableResult
+    func confirmCandidate(id: String) throws -> Bool {
         let rows = try db.query(
-            "SELECT * FROM memory_points WHERE memory_id = ?;", [.text(id)])
-        guard let r = rows.first else { return }
+            "SELECT * FROM memory_points WHERE memory_id = ? AND status = 'pending';",
+            [.text(id)])
+        guard let r = rows.first else { return false }
         let type = r["type"]?.stringValue ?? ""
         let kind = type.hasPrefix("candidate:")
             ? String(type.dropFirst("candidate:".count)) : type
@@ -366,6 +384,7 @@ final class MemoryRepository {
                 epistemic_status = 'user_confirmed' WHERE memory_id = ?;
             """,
             [.text(id)])
+        return true
     }
 
     // MARK: - 记忆可教（总步骤 2）：领域种子 / 纠错落库 / 候选确认拒绝
@@ -566,13 +585,19 @@ final class MemoryRepository {
     }
 
     /// 拒绝候选：标 rejected 永久忽略，同词条不再生成。
-    func rejectCandidate(id: String) throws {
+    @discardableResult
+    func rejectCandidate(id: String) throws -> Bool {
+        let before = try db.query(
+            "SELECT memory_id FROM memory_points WHERE memory_id = ? AND status = 'pending';",
+            [.text(id)])
+        guard !before.isEmpty else { return false }
         _ = try db.execute(
             """
             UPDATE memory_points SET status = 'rejected',
                 epistemic_status = 'user_rejected' WHERE memory_id = ?;
             """, [.text(id)])
         meta.bumpVersion("memory_version")
+        return true
     }
 }
 // MARK: - 历史导入（旧 history.json 兼容）

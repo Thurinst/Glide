@@ -328,9 +328,8 @@ final class AppUpdater: NSObject {
         panel.level = .floating
         panel.isReleasedWhenClosed = false
 
-        let label = NSTextField(labelWithString: "正在下载新版本 \(version)… 0%")
-        label.font = .systemFont(ofSize: 13)
-        label.translatesAutoresizingMaskIntoConstraints = false
+        let label = DesignSystem.truncatingLabel(
+            "正在下载新版本 \(version)… 0%", font: .systemFont(ofSize: 13))
         let bar = NSProgressIndicator()
         bar.isIndeterminate = false
         bar.minValue = 0
@@ -348,6 +347,8 @@ final class AppUpdater: NSObject {
                 stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
                 stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
                 stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
+                label.widthAnchor.constraint(equalTo: stack.widthAnchor),
+                bar.widthAnchor.constraint(equalTo: stack.widthAnchor),
             ])
         }
         progressPanel = panel

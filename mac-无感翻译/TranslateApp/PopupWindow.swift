@@ -21,6 +21,9 @@ final class PopupWindow: NSPanel {
     private var pinButton: NSButton!
     /// 主纵向容器（存下来，后面按实际内容量它的高度来调窗口）
     private let contentStack = NSStackView()
+    private let bodyStack = NSStackView()
+    private let bodyScroll = NSScrollView()
+    private var bodyHeightConstraint: NSLayoutConstraint?
     /// Esc 监听（全局+本地常驻）：弹窗不抢焦点时按键去别的 App 靠全局；
     /// 点过弹窗按钮后本 App 激活、全局监听收不到，靠本地。两者都只在可见时动作。
     private var escMonitor: Any?
@@ -78,6 +81,8 @@ final class PopupWindow: NSPanel {
             label.cell?.wraps = true
             // 告诉 Auto Layout 这行最多 348pt 宽（窗口 380 － 左右各 16 边距），否则它按单行不换行量高度，译文就横着冲出屏幕
             label.preferredMaxLayoutWidth = 348
+            label.maximumNumberOfLines = 0
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.isSelectable = true
             label.isEditable = false
             label.backgroundColor = .clear
@@ -137,14 +142,47 @@ final class PopupWindow: NSPanel {
         alternatesStack.isHidden = true
         alternatesStack.translatesAutoresizingMaskIntoConstraints = false
 
+        // 长原文/译文/对照在弹窗内部滚动，窗口宽固定、高度封顶，不冲出屏幕
+        bodyStack.orientation = .vertical
+        bodyStack.alignment = .leading
+        bodyStack.spacing = 8
+        bodyStack.translatesAutoresizingMaskIntoConstraints = false
+        [originalLabel, resultLabel, alternatesStack].forEach {
+            bodyStack.addArrangedSubview($0)
+        }
+        bodyStack.setCustomSpacing(10, after: resultLabel)
+        let bodyDoc = DesignSystem.FlippedDocumentView()
+        bodyDoc.translatesAutoresizingMaskIntoConstraints = false
+        bodyDoc.addSubview(bodyStack)
+        bodyScroll.documentView = bodyDoc
+        bodyScroll.hasVerticalScroller = true
+        bodyScroll.hasHorizontalScroller = false
+        bodyScroll.autohidesScrollers = true
+        bodyScroll.borderType = .noBorder
+        bodyScroll.drawsBackground = false
+        bodyScroll.translatesAutoresizingMaskIntoConstraints = false
+        bodyHeightConstraint = bodyScroll.heightAnchor.constraint(
+            equalToConstant: 80)
+        bodyHeightConstraint?.isActive = true
+        NSLayoutConstraint.activate([
+            bodyDoc.widthAnchor.constraint(
+                equalTo: bodyScroll.contentView.widthAnchor),
+            bodyStack.topAnchor.constraint(equalTo: bodyDoc.topAnchor),
+            bodyStack.leadingAnchor.constraint(equalTo: bodyDoc.leadingAnchor),
+            bodyStack.trailingAnchor.constraint(equalTo: bodyDoc.trailingAnchor),
+            bodyStack.bottomAnchor.constraint(equalTo: bodyDoc.bottomAnchor),
+            originalLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            resultLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            alternatesStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+        ])
+
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.spacing = 8
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        [topRow, originalLabel, resultLabel, alternatesStack, actions].forEach { contentStack.addArrangedSubview($0) }
+        [topRow, bodyScroll, actions].forEach { contentStack.addArrangedSubview($0) }
         contentStack.setCustomSpacing(4, after: topRow)
-        contentStack.setCustomSpacing(10, after: resultLabel)
-        contentStack.setCustomSpacing(10, after: alternatesStack)
+        contentStack.setCustomSpacing(10, after: bodyScroll)
         effect.addSubview(contentStack)
         NSLayoutConstraint.activate([
             contentStack.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
@@ -152,9 +190,7 @@ final class PopupWindow: NSPanel {
             contentStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -16),
             contentStack.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -12),
             topRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
-            originalLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
-            resultLabel.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
-            alternatesStack.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            bodyScroll.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             actions.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
         ])
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -278,6 +314,31 @@ final class PopupWindow: NSPanel {
         animator().alphaValue = 1
     }
 
+    /// 按内容调高：正文区封顶 360 内部滚动，窗口总高封顶 500 且不超可见区。
+    private func resizeToContent() {
+        contentView?.layoutSubtreeIfNeeded()
+        let bodyH = min(360, max(40, bodyStack.fittingSize.height))
+        bodyHeightConstraint?.constant = bodyH
+        contentView?.layoutSubtreeIfNeeded()
+        let contentH = contentStack.fittingSize.height + 24
+        var h = min(500, max(120, contentH))
+        let visible = (self.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        if h > visible.height, visible.height > 0 { h = visible.height }
+        var f = frame
+        f.size.width = 380
+        f.size.height = h
+        f.origin.y = frame.origin.y + frame.height - h
+        if visible.height > 0 {
+            if f.origin.y < visible.minY { f.origin.y = visible.minY }
+            if f.origin.y + h > visible.maxY { f.origin.y = visible.maxY - h }
+            if f.origin.x + f.width > visible.maxX {
+                f.origin.x = visible.maxX - f.width
+            }
+            if f.origin.x < visible.minX { f.origin.x = visible.minX }
+        }
+        setFrame(f, display: true, animate: true)
+    }
+
     func showResult(_ text: String) {
         showResult(text, engineName: TranslateSettings.shared.engine.displayName)
     }
@@ -292,29 +353,7 @@ final class PopupWindow: NSPanel {
         // 新一次翻译先清掉上次的对照区
         alternatesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         alternatesStack.isHidden = true
-        // 按实际内容量窗口高：先布局，再取容器拟合高度（短译文窗口矮、长译文窗口高）
-        contentView?.layoutSubtreeIfNeeded()
-        let contentH = contentStack.fittingSize.height + 24 // 上下各 12pt 边距
-        var h = min(500, max(120, contentH))
-        // 用窗口所在的屏幕算可见区（不要只用 NSScreen.main）
-        let visible = (self.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        // 内容比可见区还高：窗口占满可见区高
-        if h > visible.height, visible.height > 0 {
-            h = visible.height
-        }
-        var f = frame
-        f.size.height = h
-        // 顶边先按原来（贴着鼠标）
-        f.origin.y = frame.origin.y + frame.height - h
-        // 底边低于 Dock 时，整个窗口往上挪到底边贴 Dock，而不是把内容截掉
-        if f.origin.y < visible.minY {
-            f.origin.y = visible.minY
-        }
-        // 顶边冲出屏幕顶时，把窗口往下挪到顶边贴屏幕顶
-        if f.origin.y + h > visible.maxY {
-            f.origin.y = visible.maxY - h
-        }
-        setFrame(f, display: true, animate: true)
+        resizeToContent()
     }
 
     /// 多引擎对照：主结果之外的引擎译文纵向排列在主结果下方
@@ -329,6 +368,8 @@ final class PopupWindow: NSPanel {
             label.usesSingleLineMode = false
             label.cell?.wraps = true
             label.preferredMaxLayoutWidth = 348
+            label.maximumNumberOfLines = 0
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.isSelectable = true
             label.isEditable = false
             label.backgroundColor = .clear
@@ -338,12 +379,7 @@ final class PopupWindow: NSPanel {
             label.widthAnchor.constraint(equalTo: alternatesStack.widthAnchor).isActive = true
         }
         alternatesStack.isHidden = false
-        contentView?.layoutSubtreeIfNeeded()
-        let extra = min(200, alternatesStack.fittingSize.height + 8)
-        var f = frame
-        f.size.height += extra
-        f.origin.y -= extra
-        setFrame(f, display: true, animate: true)
+        resizeToContent()
     }
 
     func showError(_ message: String) {

@@ -90,6 +90,8 @@ enum DesignSystem {
         let label = NSTextField(labelWithString: title)
         label.font = fieldLabelFont
         label.textColor = secondaryText
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -98,6 +100,8 @@ enum DesignSystem {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 24, weight: .bold)
         label.textColor = text
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -136,6 +140,8 @@ enum DesignSystem {
         let label = NSTextField(labelWithString: title)
         label.font = sidebarTitleFont
         label.textColor = text
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -145,6 +151,8 @@ enum DesignSystem {
         let label = NSTextField(labelWithString: "")
         label.font = statusFont
         label.textColor = tertiaryText
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
@@ -157,6 +165,7 @@ enum DesignSystem {
         button.bezelColor = accent
         button.contentTintColor = accentText
         button.font = primaryButtonFont
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
@@ -170,6 +179,7 @@ enum DesignSystem {
         button.isBordered = false
         button.font = secondaryButtonFont
         button.contentTintColor = secondaryText
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
@@ -221,4 +231,114 @@ enum DesignSystem {
         button.translatesAutoresizingMaskIntoConstraints = false
         return button
     }
+
+    // MARK: 长文本防撑窗（全 App 统一）
+
+    /// 换行标签：宽度由父容器决定，文本再长也只增高、不撑宽。
+    static func wrappingLabel(_ text: String, font: NSFont,
+                              color: NSColor = text) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = font
+        label.textColor = color
+        label.lineBreakMode = .byWordWrapping
+        label.usesSingleLineMode = false
+        label.cell?.wraps = true
+        label.maximumNumberOfLines = 0
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }
+
+    /// 单行截断标签：表格/列表用，完整文本靠详情区或 tooltip。
+    static func truncatingLabel(_ text: String, font: NSFont,
+                                color: NSColor = text) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = font
+        label.textColor = color
+        label.lineBreakMode = .byTruncatingTail
+        label.usesSingleLineMode = true
+        label.maximumNumberOfLines = 1
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        return label
+    }
+
+    /// 递归把文本/按钮/输入控件设为可压缩：固有宽度不得撑大窗口。
+    /// 固定尺寸图标按钮（已有等宽约束）不受影响，只降压缩阻力。
+    static func preventIntrinsicStretch(_ view: NSView) {
+        if view is NSTextField || view is NSButton
+            || view is NSPopUpButton || view is NSSegmentedControl {
+            view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            if let field = view as? NSTextField, !field.isEditable {
+                if field.maximumNumberOfLines == 1 {
+                    field.lineBreakMode = .byTruncatingTail
+                } else {
+                    field.lineBreakMode = .byWordWrapping
+                    field.usesSingleLineMode = false
+                    field.cell?.wraps = true
+                }
+            }
+            if let button = view as? NSButton {
+                button.cell?.wraps = true
+                button.cell?.lineBreakMode = .byWordWrapping
+            }
+        }
+        for sub in view.subviews { preventIntrinsicStretch(sub) }
+        if let stack = view as? NSStackView {
+            for sub in stack.arrangedSubviews { preventIntrinsicStretch(sub) }
+        }
+    }
+
+    /// 首选宽 + 可收缩：窄窗时控件变窄，不把窗口顶宽。
+    static func flexibleWidth(_ view: NSView, preferred: CGFloat,
+                              minimum: CGFloat = 120) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        NSLayoutConstraint.activate([
+            view.widthAnchor.constraint(lessThanOrEqualToConstant: preferred),
+            view.widthAnchor.constraint(greaterThanOrEqualToConstant: minimum),
+        ])
+    }
+
+    /// 表格列随表宽伸缩：长词条截断显示，不产生横向溢出。
+    static func configureTable(_ table: NSTableView) {
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for column in table.tableColumns {
+            column.resizingMask = [.autoresizingMask, .userResizingMask]
+        }
+    }
+
+    /// 只读长文本滚动区：详情/画像/长段落统一用它，内部滚动不撑窗。
+    static func scrollingText(height: CGFloat) -> (NSScrollView, NSTextView) {
+        let text = NSTextView()
+        text.isEditable = false
+        text.isSelectable = true
+        text.isRichText = false
+        text.font = secondaryButtonFont
+        text.textColor = textColorForScrollingText
+        text.drawsBackground = false
+        text.isHorizontallyResizable = false
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.textContainerInset = NSSize(width: 8, height: 8)
+        text.minSize = NSSize(width: 0, height: 0)
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                              height: CGFloat.greatestFiniteMagnitude)
+        let scroll = NSScrollView()
+        scroll.documentView = text
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.borderType = .lineBorder
+        scroll.drawsBackground = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.heightAnchor.constraint(equalToConstant: height).isActive = true
+        scroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return (scroll, text)
+    }
+    private static var textColorForScrollingText: NSColor { .labelColor }
 }

@@ -114,6 +114,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let historyTitleLabel = DesignSystem.sidebarTitle("历史记录")
         historyCountLabel.font = DesignSystem.statusFont
         historyCountLabel.textColor = DesignSystem.secondaryText
+        historyCountLabel.lineBreakMode = .byTruncatingTail
+        historyCountLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         historyCountLabel.translatesAutoresizingMaskIntoConstraints = false
         let historyTitleRow = NSStackView(views: [historyTitleLabel, historyCountLabel])
         historyTitleRow.orientation = .horizontal
@@ -125,7 +127,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
-        historyTable.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HistoryColumn")))
+        let historyColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HistoryColumn"))
+        historyColumn.width = 200; historyColumn.minWidth = 100; historyColumn.maxWidth = 10000
+        historyTable.addTableColumn(historyColumn)
+        DesignSystem.configureTable(historyTable)
         historyTable.headerView = nil
         historyTable.rowHeight = DesignSystem.historyRowHeight
         historyTable.intercellSpacing = NSSize(width: 0, height: 0)
@@ -149,10 +154,18 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyEmptyTitleLabel.font = DesignSystem.emptyTitleFont
         historyEmptyTitleLabel.textColor = DesignSystem.text
         historyEmptyTitleLabel.alignment = .center
+        historyEmptyTitleLabel.lineBreakMode = .byWordWrapping
+        historyEmptyTitleLabel.usesSingleLineMode = false
+        historyEmptyTitleLabel.cell?.wraps = true
+        historyEmptyTitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         historyEmptyTitleLabel.translatesAutoresizingMaskIntoConstraints = false
         historyEmptySubtitleLabel.font = DesignSystem.emptySubtitleFont
         historyEmptySubtitleLabel.textColor = DesignSystem.secondaryText
         historyEmptySubtitleLabel.alignment = .center
+        historyEmptySubtitleLabel.lineBreakMode = .byWordWrapping
+        historyEmptySubtitleLabel.usesSingleLineMode = false
+        historyEmptySubtitleLabel.cell?.wraps = true
+        historyEmptySubtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         historyEmptySubtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         historyEmptyView.orientation = .vertical
         historyEmptyView.alignment = .centerX
@@ -209,6 +222,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             historyEmptyView.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor),
             historyEmptyView.centerYAnchor.constraint(equalTo: tableScroll.centerYAnchor),
             historyEmptyView.widthAnchor.constraint(lessThanOrEqualTo: tableScroll.widthAnchor, constant: -DesignSystem.space16),
+            historyEmptyTitleLabel.widthAnchor.constraint(equalTo: historyEmptyView.widthAnchor),
+            historyEmptySubtitleLabel.widthAnchor.constraint(equalTo: historyEmptyView.widthAnchor),
         ])
         // 列表区伸缩：历史列表撑满侧边栏剩余高度
         tableScroll.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -269,7 +284,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         NSLayoutConstraint.activate([
             inputPlaceholderLabel.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 8),
             inputPlaceholderLabel.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor, constant: 12),
+            inputPlaceholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: inputScroll.trailingAnchor, constant: -12),
         ])
+        inputPlaceholderLabel.lineBreakMode = .byTruncatingTail
+        inputPlaceholderLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         // 原文与译文之间的细分隔线（分区，不用卡片边框）
         let fieldDivider = NSBox()
@@ -309,10 +327,18 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         NSLayoutConstraint.activate([
             outputPlaceholderLabel.topAnchor.constraint(equalTo: outputScroll.topAnchor, constant: 8),
             outputPlaceholderLabel.leadingAnchor.constraint(equalTo: outputScroll.leadingAnchor, constant: 12),
+            outputPlaceholderLabel.trailingAnchor.constraint(lessThanOrEqualTo: outputScroll.trailingAnchor, constant: -12),
         ])
+        outputPlaceholderLabel.lineBreakMode = .byTruncatingTail
+        outputPlaceholderLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         polishHintLabel.font = DesignSystem.hintFont
         polishHintLabel.textColor = DesignSystem.accent
+        polishHintLabel.lineBreakMode = .byWordWrapping
+        polishHintLabel.usesSingleLineMode = false
+        polishHintLabel.cell?.wraps = true
+        polishHintLabel.maximumNumberOfLines = 0
+        polishHintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         polishHintLabel.translatesAutoresizingMaskIntoConstraints = false
 
         // 多引擎对照区：平时整个区隐藏，有内容时才出现（小标签 + 11pt 次要色文字）
@@ -322,6 +348,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         alternatesLabel.lineBreakMode = .byWordWrapping
         alternatesLabel.usesSingleLineMode = false
         alternatesLabel.cell?.wraps = true
+        alternatesLabel.maximumNumberOfLines = 0
+        alternatesLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         alternatesLabel.isHidden = true
         alternatesLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -392,6 +420,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             mainStack.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor, constant: -DesignSystem.space16),
             // 全宽元素：输入/输出区、分隔线、对照文字、操作行、状态行撑满工作台宽度
             langRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+            polishHintLabel.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             inputScroll.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             outputScroll.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             fieldDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
@@ -435,9 +464,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         brandIcon.translatesAutoresizingMaskIntoConstraints = false
         brandIcon.widthAnchor.constraint(equalToConstant: 28).isActive = true
         brandIcon.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        let brandLabel = NSTextField(labelWithString: "无感翻译")
-        brandLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        brandLabel.translatesAutoresizingMaskIntoConstraints = false
+        let brandLabel = DesignSystem.truncatingLabel(
+            "无感翻译", font: .systemFont(ofSize: 15, weight: .semibold))
         navLabels.append(brandLabel)
         let brandRow = NSStackView(views: [brandIcon, brandLabel])
         brandRow.orientation = .horizontal
@@ -448,10 +476,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         var navViews: [NSView] = [brandRow]
         for page in SidebarPage.allCases {
             if page == .memory {
-                let group = NSTextField(labelWithString: "AI 个性化")
-                group.font = DesignSystem.hintFont
-                group.textColor = DesignSystem.tertiaryText
-                group.translatesAutoresizingMaskIntoConstraints = false
+                let group = DesignSystem.truncatingLabel(
+                    "AI 个性化", font: DesignSystem.hintFont,
+                    color: DesignSystem.tertiaryText)
                 navLabels.append(group)
                 navViews.append(group)
             }
@@ -966,11 +993,15 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             let tf = NSTextField(labelWithString: "")
             tf.font = DesignSystem.historyTitleFont
             tf.lineBreakMode = .byTruncatingTail
+            tf.maximumNumberOfLines = 1
+            tf.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             tf.translatesAutoresizingMaskIntoConstraints = false
             let sub = NSTextField(labelWithString: "")
             sub.font = DesignSystem.historySubtitleFont
             sub.textColor = DesignSystem.secondaryText
             sub.lineBreakMode = .byTruncatingTail
+            sub.maximumNumberOfLines = 1
+            sub.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             sub.translatesAutoresizingMaskIntoConstraints = false
             sub.identifier = NSUserInterfaceItemIdentifier("HistorySubtitle")
             cell?.addSubview(tf)
@@ -987,8 +1018,8 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             ])
         }
         let record = filtered[row]
-        cell?.textField?.stringValue = (record.favorite ? "★ " : "") + record.source.replacingOccurrences(of: "\n", with: " ")
-        let preview = record.translation.replacingOccurrences(of: "\n", with: " ")
+        cell?.textField?.stringValue = (record.favorite ? "★ " : "") + LongTextLayout.truncated(record.source, limit: 80)
+        let preview = LongTextLayout.truncated(record.translation, limit: 80)
         var parts: [String] = [preview]
         if !record.languageLabel.isEmpty { parts.append(record.languageLabel) }
         parts.append(record.engine)

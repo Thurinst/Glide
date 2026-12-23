@@ -13,9 +13,8 @@ private func pageTitle(_ text: String, symbol: String) -> NSView {
     icon.contentTintColor = DesignSystem.accent
     icon.translatesAutoresizingMaskIntoConstraints = false
     icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
-    let label = NSTextField(labelWithString: text)
-    label.font = .systemFont(ofSize: 24, weight: .bold)
-    label.translatesAutoresizingMaskIntoConstraints = false
+    let label = DesignSystem.truncatingLabel(
+        text, font: .systemFont(ofSize: 24, weight: .bold))
     let row = NSStackView(views: [icon, label])
     row.orientation = .horizontal
     row.alignment = .centerY
@@ -80,12 +79,13 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
                                        constant: -30),
         body.bottomAnchor.constraint(equalTo: doc.bottomAnchor,
                                      constant: -DesignSystem.space20),
-        doc.widthAnchor.constraint(equalTo: scroll.widthAnchor),
-        doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.heightAnchor),
+        doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+        doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
     ])
-    for view in body.arrangedSubviews where view is NSTextField {
+    for view in body.arrangedSubviews {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
     }
+    DesignSystem.preventIntrinsicStretch(body)
     return container
 }
 
@@ -171,6 +171,8 @@ final class SoulPageView: NSView {
         previewLabel.lineBreakMode = .byWordWrapping
         previewLabel.usesSingleLineMode = false
         previewLabel.cell?.wraps = true
+        previewLabel.maximumNumberOfLines = 0
+        previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         previewLabel.translatesAutoresizingMaskIntoConstraints = false
         views.append(previewLabel)
         let reset = NSButton(title: "恢复默认规则", target: self,
@@ -230,10 +232,9 @@ final class IdentityPageView: NSView {
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconView.widthAnchor.constraint(equalToConstant: 72).isActive = true
         iconView.heightAnchor.constraint(equalToConstant: 72).isActive = true
-        let nameLabel = NSTextField(
-            labelWithString: "\(ProductIdentity.nameZH) \(ProductIdentity.nameEN)")
-        nameLabel.font = .systemFont(ofSize: 20, weight: .semibold)
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+        let nameLabel = DesignSystem.truncatingLabel(
+            "\(ProductIdentity.nameZH) \(ProductIdentity.nameEN)",
+            font: .systemFont(ofSize: 20, weight: .semibold))
         let versionLabel = VersionLabelView()
         let headText = NSStackView(views: [nameLabel, versionLabel])
         headText.orientation = .vertical
