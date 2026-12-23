@@ -1,6 +1,6 @@
 #!/bin/bash
 # 数据层单元测试（macOS）：编译 Data/*.swift + 测试入口并运行。
-# learning loop CI retry 2
+# learning loop CI retry 3
 set +e
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=15.0
