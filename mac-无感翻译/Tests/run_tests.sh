@@ -3,6 +3,16 @@
 set +e
 cd "$(dirname "$0")/.."
 export MACOSX_DEPLOYMENT_TARGET=15.0
+# GitHub macOS runner 偶发默认 Xcode 工具链不可用（swiftc exit 127）：
+# 优先固定到已验证的 Xcode 16.4，其次任一已安装 Xcode，避免依赖 runner 默认值。
+if [ -d /Applications/Xcode_16.4.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer
+elif [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+echo "DEVELOPER_DIR=${DEVELOPER_DIR:-<default>}"
+command -v swiftc || true
+swiftc --version || true
 swiftc -o /tmp/glide-datalayer-tests \
   TranslateApp/Data/Database.swift \
   TranslateApp/Data/Schema.swift \
