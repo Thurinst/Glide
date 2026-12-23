@@ -611,12 +611,14 @@ do {
     for (word, translation) in [("torque", "扭矩"), ("calibration", "标定")] {
         _ = try mstats.recordTranslationSuccessSync(
             text: word, sourceLang: "en", targetLang: "zh",
-            entry: "selection", translationText: translation,
-            occurredAt: Date().addingTimeInterval(-5 * 86400))
+            entry: "selection",
+            occurredAt: Date().addingTimeInterval(-5 * 86400),
+            translationText: translation)
         _ = try mstats.recordTranslationSuccessSync(
             text: word, sourceLang: "en", targetLang: "zh",
-            entry: "main_window", translationText: translation,
-            occurredAt: Date().addingTimeInterval(-4 * 86400))
+            entry: "main_window",
+            occurredAt: Date().addingTimeInterval(-4 * 86400),
+            translationText: translation)
     }
     let queue = mem.learningQueue()
     check(queue.contains { $0.state.lemma == "torque" && $0.translation == "扭矩" },
