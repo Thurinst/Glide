@@ -92,3 +92,5 @@ build.sh                  一键编译成 .app
 <!-- CI retrigger 2026-12-23 learning loop retry 1 -->
 
 <!-- CI retrigger 2026-12-23 memory flow layout retry 1 -->
+
+<!-- CI retrigger 2026-12-23 memory flow layout retry 2 -->
