@@ -90,3 +90,5 @@ build.sh                  一键编译成 .app
 - 主窗口重构为侧边栏：翻译、使用统计、AI 个性化（我的记忆 / Wuglow 的灵魂 / 产品身份）与设置；长列表在窗口内滚动并随窗口缩放自适应。
 
 <!-- CI retrigger 2026-12-23 learning loop retry 1 -->
+
+<!-- CI retrigger 2026-12-23 memory flow layout retry 1 -->
