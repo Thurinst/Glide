@@ -394,9 +394,9 @@ final class MemoryService {
             tags.append("high_frequency")
         }
         if reviewFails > reviewPasses
-            || (crossDayRequeries >= 1,
-                st.playOriginalCompleted + st.playTranslationCompleted >= 2
-                    || st.translateCount >= 3) {
+            || (crossDayRequeries >= 1
+                && (st.playOriginalCompleted + st.playTranslationCompleted >= 2
+                    || st.translateCount >= 3)) {
             tags.append("hard_candidate")
         }
         if st.translateCount <= 2 && st.distinctDays <= 1 {
