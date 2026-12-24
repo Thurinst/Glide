@@ -311,6 +311,16 @@ enum DesignSystem {
         }
     }
 
+    /// 统一滚动区：底部留白，滚动条不遮挡内容
+    static func configureScrollView(_ scroll: NSScrollView, bottomInset: CGFloat = 24) {
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        scroll.automaticallyAdjustsContentInsets = false
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 12)
+    }
+
     /// 只读长文本滚动区：详情/画像/长段落统一用它，内部滚动不撑窗。
     static func scrollingText(height: CGFloat) -> (NSScrollView, NSTextView) {
         let text = NSTextView()
@@ -330,9 +340,7 @@ enum DesignSystem {
                               height: CGFloat.greatestFiniteMagnitude)
         let scroll = NSScrollView()
         scroll.documentView = text
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
+        configureScrollView(scroll, bottomInset: 12)
         scroll.borderType = .lineBorder
         scroll.drawsBackground = false
         scroll.translatesAutoresizingMaskIntoConstraints = false

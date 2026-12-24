@@ -162,9 +162,7 @@ final class SettingsWindowController: NSWindowController {
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = false
-        scroll.autohidesScrollers = true
+        DesignSystem.configureScrollView(scroll, bottomInset: 24)
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -179,9 +177,9 @@ final class SettingsWindowController: NSWindowController {
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             scroll.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 18),
-            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -20),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -18),
+            stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -24),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -24),
             doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
             doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
         ])

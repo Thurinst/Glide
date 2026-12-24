@@ -260,9 +260,7 @@ final class MemoryPanelWindowController: NSWindowController,
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.rowHeight = 24
         let tableScroll = NSScrollView()
-        tableScroll.hasVerticalScroller = true
-        tableScroll.hasHorizontalScroller = false
-        tableScroll.autohidesScrollers = true
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.documentView = tableView
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
         tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
@@ -398,9 +396,7 @@ final class MemoryPanelWindowController: NSWindowController,
         stack.spacing = DesignSystem.space12
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        pageScroll.hasVerticalScroller = true
-        pageScroll.hasHorizontalScroller = false
-        pageScroll.autohidesScrollers = true
+        DesignSystem.configureScrollView(pageScroll, bottomInset: 24)
         pageScroll.drawsBackground = false
         pageScroll.borderType = .noBorder
         pageScroll.translatesAutoresizingMaskIntoConstraints = false

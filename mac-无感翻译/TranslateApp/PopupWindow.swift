@@ -185,9 +185,7 @@ final class PopupWindow: NSPanel {
         bodyDoc.translatesAutoresizingMaskIntoConstraints = false
         bodyDoc.addSubview(bodyStack)
         bodyScroll.documentView = bodyDoc
-        bodyScroll.hasVerticalScroller = true
-        bodyScroll.hasHorizontalScroller = false
-        bodyScroll.autohidesScrollers = true
+        DesignSystem.configureScrollView(bodyScroll, bottomInset: 12)
         bodyScroll.borderType = .noBorder
         bodyScroll.drawsBackground = false
         bodyScroll.translatesAutoresizingMaskIntoConstraints = false

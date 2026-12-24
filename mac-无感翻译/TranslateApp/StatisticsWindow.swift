@@ -151,9 +151,7 @@ final class StatisticsWindowController: NSWindowController,
         drilldownTable.usesAlternatingRowBackgroundColors = true
         drilldownTable.rowHeight = 24
         let tableScroll = NSScrollView()
-        tableScroll.hasVerticalScroller = true
-        tableScroll.hasHorizontalScroller = false
-        tableScroll.autohidesScrollers = true
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.documentView = drilldownTable
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
         tableScroll.heightAnchor.constraint(
@@ -201,7 +199,7 @@ final class StatisticsWindowController: NSWindowController,
             stack.trailingAnchor.constraint(equalTo: content.trailingAnchor,
                                             constant: -30),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
-                                          constant: -DesignSystem.space16),
+                                          constant: -DesignSystem.space24),
             rangeControl.widthAnchor.constraint(equalTo: stack.widthAnchor),
             cardRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
             desc.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -331,7 +329,15 @@ final class StatisticsWindowController: NSWindowController,
             font: DesignSystem.secondaryButtonFont,
             color: id == "text" ? DesignSystem.text : DesignSystem.secondaryText)
         field.toolTip = item.text
-        return field
+        let cell = NSView()
+        cell.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            field.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -8),
+            field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
     }
 
     private static func directionLabel(_ key: String) -> String {

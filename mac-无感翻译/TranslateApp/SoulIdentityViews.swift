@@ -43,9 +43,7 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
     let container = NSView()
     container.translatesAutoresizingMaskIntoConstraints = false
     let scroll = NSScrollView()
-    scroll.hasVerticalScroller = true
-    scroll.hasHorizontalScroller = false
-    scroll.autohidesScrollers = true
+    DesignSystem.configureScrollView(scroll, bottomInset: 24)
     scroll.drawsBackground = false
     scroll.borderType = .noBorder
     scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -78,7 +76,7 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
         body.trailingAnchor.constraint(equalTo: doc.trailingAnchor,
                                        constant: -30),
         body.bottomAnchor.constraint(equalTo: doc.bottomAnchor,
-                                     constant: -DesignSystem.space20),
+                                     constant: -DesignSystem.space24),
         doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
         doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
     ])

@@ -133,7 +133,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         DesignSystem.configureTable(historyTable)
         historyTable.headerView = nil
         historyTable.rowHeight = DesignSystem.historyRowHeight
-        historyTable.intercellSpacing = NSSize(width: 0, height: 0)
+        historyTable.intercellSpacing = NSSize(width: 0, height: 4)
+        historyTable.selectionHighlightStyle = .sourceList
+        historyTable.style = .sourceList
         historyTable.backgroundColor = .clear
         historyTable.delegate = self
         historyTable.dataSource = self
@@ -141,7 +143,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyTable.doubleAction = #selector(historyDoubleClicked)
         let tableScroll = NSScrollView()
         tableScroll.documentView = historyTable
-        tableScroll.hasVerticalScroller = true
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.borderType = .noBorder
         tableScroll.drawsBackground = false
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -271,7 +273,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputView.backgroundColor = .clear
         let inputScroll = NSScrollView()
         inputScroll.documentView = inputView
-        inputScroll.hasVerticalScroller = true
+        DesignSystem.configureScrollView(inputScroll, bottomInset: 12)
         inputScroll.borderType = .noBorder
         inputScroll.backgroundColor = .clear
         inputScroll.drawsBackground = false
@@ -314,7 +316,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         outputView.backgroundColor = .clear
         let outputScroll = NSScrollView()
         outputScroll.documentView = outputView
-        outputScroll.hasVerticalScroller = true
+        DesignSystem.configureScrollView(outputScroll, bottomInset: 12)
         outputScroll.borderType = .noBorder
         outputScroll.backgroundColor = .clear
         outputScroll.drawsBackground = false
@@ -1026,10 +1028,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let record = filtered[row]
         cell?.textField?.stringValue = (record.favorite ? "★ " : "") + LongTextLayout.truncated(record.source, limit: 80)
         let preview = LongTextLayout.truncated(record.translation, limit: 80)
-        var parts: [String] = [preview]
+        var parts: [String] = [Self.historyTimeFormatter.string(from: record.date), record.engine]
         if !record.languageLabel.isEmpty { parts.append(record.languageLabel) }
-        parts.append(record.engine)
-        parts.append(Self.historyTimeFormatter.string(from: record.date))
+        parts.append(preview)
         if let sub = cell?.subviews.first(where: { $0.identifier?.rawValue == "HistorySubtitle" }) as? NSTextField {
             sub.stringValue = parts.joined(separator: " · ")
         }
@@ -1057,6 +1058,10 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             DispatchQueue.main.async { [weak self] in self?.loadRecordIntoWorkbench(record) }
             return
         }
+        task?.cancel(); task = nil
+        autoTranslateTimer?.invalidate(); autoTranslateTimer = nil
+        reverseTranslateTimer?.invalidate(); reverseTranslateTimer = nil
+        setTranslating(false)
         setInputTextProgrammatically(record.source)
         setOutputTextProgrammatically(record.translation)
         setAlternatesText("")
