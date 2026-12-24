@@ -101,13 +101,32 @@ final class MemoryPanelWindowController: NSWindowController,
     private var selectedTermID: String?
     private var reloadGeneration = 0
 
-    convenience init() {
+    override init(window: NSWindow?) {
         let (ds, dt) = DesignSystem.scrollingText(height: 150)
         let (rs, rt) = DesignSystem.scrollingText(height: 110)
         let (ps, pt) = DesignSystem.scrollingText(height: 110)
         detailScroll = ds; detailText = dt
         reviewScroll = rs; reviewText = rt
         profileScroll = ps; profileText = pt
+        super.init(window: window)
+        buildUI()
+        refreshSettings()
+        refreshCandidates()
+        refreshLearning()
+        runSearch()
+    }
+
+    required init?(coder: NSCoder) {
+        let (ds, dt) = DesignSystem.scrollingText(height: 150)
+        let (rs, rt) = DesignSystem.scrollingText(height: 110)
+        let (ps, pt) = DesignSystem.scrollingText(height: 110)
+        detailScroll = ds; detailText = dt
+        reviewScroll = rs; reviewText = rt
+        profileScroll = ps; profileText = pt
+        super.init(coder: coder)
+    }
+
+    convenience init() {
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
                            styleMask: [.titled, .closable, .resizable],
                            backing: .buffered, defer: false)
@@ -115,11 +134,6 @@ final class MemoryPanelWindowController: NSWindowController,
         win.minSize = NSSize(width: 520, height: 420)
         win.center()
         self.init(window: win)
-        buildUI()
-        refreshSettings()
-        refreshCandidates()
-        refreshLearning()
-        runSearch()
     }
 
     private func stepTitle(_ index: Int, _ hint: String) -> NSView {
