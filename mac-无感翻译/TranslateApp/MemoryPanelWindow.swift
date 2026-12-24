@@ -266,6 +266,8 @@ final class MemoryPanelWindowController: NSWindowController,
         tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
         tableScroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        detailText.textContainerInset = NSSize(width: 10, height: 18)
+        DesignSystem.configureScrollView(detailScroll, bottomInset: 28)
         detailText.string = "词条详情\n\n点下方任意词条，这里会直接同时显示原文、译法和朗读按钮，不需要先加入今日复习。"
         speakOriginalButton.target = self
         speakOriginalButton.action = #selector(speakDetailOriginal)

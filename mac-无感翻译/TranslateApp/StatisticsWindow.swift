@@ -190,15 +190,23 @@ final class StatisticsWindowController: NSWindowController,
         stack.alignment = .leading
         stack.spacing = DesignSystem.space12
         stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
+        // 容器包裹：嵌入侧栏时根视图换父视图，整页外层内边距不丢失
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+        content.addSubview(container)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: content.topAnchor,
+            container.topAnchor.constraint(equalTo: content.topAnchor),
+            container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor,
                                        constant: 26),
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor,
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor,
                                            constant: 30),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor,
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor,
                                             constant: -30),
-            stack.bottomAnchor.constraint(equalTo: content.bottomAnchor,
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor,
                                           constant: -DesignSystem.space24),
             rangeControl.widthAnchor.constraint(equalTo: stack.widthAnchor),
             cardRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
@@ -211,7 +219,7 @@ final class StatisticsWindowController: NSWindowController,
             emptyLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
             footnoteLabel.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
-        rootView = stack
+        rootView = container
     }
 
     @objc private func rangeChanged() { reload() }
