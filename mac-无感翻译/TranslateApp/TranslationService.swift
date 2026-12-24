@@ -126,6 +126,11 @@ final class TranslateSettings: @unchecked Sendable {
         get { d.object(forKey: "showOriginal") as? Bool ?? true }
         set { d.set(newValue, forKey: "showOriginal") }
     }
+    /// 弹窗翻译+解释同屏（默认关；仅配置 AI 引擎时真正生成解释）
+    var popupShowExplanation: Bool {
+        get { d.object(forKey: "popupShowExplanation") as? Bool ?? false }
+        set { d.set(newValue, forKey: "popupShowExplanation") }
+    }
     // MARK: v2 新增
     var launchAtLogin: Bool {
         get { d.object(forKey: "launchAtLogin") as? Bool ?? false }
@@ -388,6 +393,29 @@ final class TranslationService: @unchecked Sendable {
         return try await openAIChat(
             system: "You are a professional editor. Proofread and polish the following \(langName) text: fix grammar, spelling and punctuation, improve fluency and style, but keep the original meaning and tone. Return ONLY the polished text, no explanation, no quotes.",
             user: text)
+    }
+
+    /// 弹窗解释：仅 AI 引擎，未配置 Key 直接抛 missingKey，不拿机翻硬凑
+    func explain(original: String, translation: String) async throws -> String {
+        guard PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey) else {
+            throw TranslateError.missingKey
+        }
+        return try await openAIChat(
+            system: "你是翻译解释助手。用简体中文简要解释原文的含义、词义/语境与译法依据；多义时列常见义并指出此处取哪一义。不确定就明说，不编造。控制在 200 字内。",
+            user: "原文：\(original)\n译文：\(translation)")
+    }
+
+    /// 弹窗继续提问：带原文/译文/解释上下文，仅 AI 引擎
+    func askFollowUp(original: String, translation: String,
+                     explanation: String, question: String) async throws -> String {
+        guard PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey) else {
+            throw TranslateError.missingKey
+        }
+        return try await openAIChat(
+            system: "你是翻译助手。结合给出的原文、译文与解释回答用户追问，用简体中文，简洁准确，不确定就明说。",
+            user: PopupLogic.followUpContext(original: original,
+                translation: translation, explanation: explanation,
+                question: question))
     }
 
     /// OpenAI 兼容接口的通用 chat 调用（翻译和润色共用）

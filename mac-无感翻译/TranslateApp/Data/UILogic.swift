@@ -301,3 +301,24 @@ enum LongTextLayout {
         min(preferred, max(minimum, available))
     }
 }
+
+// MARK: 划词弹窗（P1 豆包式升级）
+enum PopupLogic {
+    /// AI 引擎已配置 = 有 AI API Key；Google/DeepL 不硬凑解释与追问
+    static func aiConfigured(apiKey: String) -> Bool {
+        !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    static func showsFollowUp(apiKey: String) -> Bool { aiConfigured(apiKey: apiKey) }
+    static func showsExplanation(showExplanation: Bool, apiKey: String) -> Bool {
+        showExplanation && aiConfigured(apiKey: apiKey)
+    }
+    /// 未置顶默认点外关闭；置顶后点别处不消失
+    static func shouldDismissOnOutsideClick(pinned: Bool) -> Bool { !pinned }
+    static func followUpContext(original: String, translation: String,
+                                explanation: String, question: String) -> String {
+        var parts = ["原文：\(original)", "译文：\(translation)"]
+        if !explanation.isEmpty { parts.append("解释：\(explanation)") }
+        parts.append("问题：\(question)")
+        return parts.joined(separator: "\n")
+    }
+}

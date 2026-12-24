@@ -28,6 +28,18 @@ final class PopupWindow: NSPanel {
     /// 点过弹窗按钮后本 App 激活、全局监听收不到，靠本地。两者都只在可见时动作。
     private var escMonitor: Any?
     private var escLocalMonitor: Any?
+    private var clickMonitor: Any?
+    private var clickLocalMonitor: Any?
+    // P1 豆包式：解释区、继续提问、带字操作按钮
+    private let explanationLabel = NSTextField(labelWithString: "")
+    private let explanationTitle = NSTextField(labelWithString: "解释")
+    private let followUpField = NSTextField(string: "")
+    private let followUpRow = NSStackView()
+    private var explainButton: NSButton!
+    private var currentExplanation = ""
+    private var explainTask: Task<Void, Never>?
+    private var followUpTask: Task<Void, Never>?
+    private var generation = 0
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150),
@@ -103,7 +115,18 @@ final class PopupWindow: NSPanel {
         statusLabel.isBordered = false
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        // 顶部：左上角红色关闭圆钮 + 右侧小 spinner（翻译中才显示）
+        // 顶部：翻译标题 + 解释开关 + 拖动把手 + 置顶 + 关闭（顶栏可拖动）
+        let titleLabel = NSTextField(labelWithString: "翻译")
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        explainButton = textButton(title: "解释", action: #selector(toggleExplanation))
+        explainButton.toolTip = "翻译+解释同时呈现（需配置 AI 引擎）"
+        let dragHandle = NSTextField(labelWithString: "⠿")
+        dragHandle.font = .systemFont(ofSize: 14)
+        dragHandle.textColor = .tertiaryLabelColor
+        dragHandle.toolTip = "拖动弹窗"
+        dragHandle.translatesAutoresizingMaskIntoConstraints = false
+        pinButton = iconButton(symbol: "pin", tooltip: "置顶（点别处不消失）", action: #selector(togglePin))
         let closeButton = trafficCloseButton()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -112,17 +135,17 @@ final class PopupWindow: NSPanel {
         let topSpacer = NSView()
         topSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         topSpacer.translatesAutoresizingMaskIntoConstraints = false
-        let topRow = NSStackView(views: [closeButton, topSpacer, spinner])
+        let topRow = NSStackView(views: [titleLabel, explainButton, topSpacer, spinner, dragHandle, pinButton, closeButton])
+        topRow.spacing = 8
         topRow.orientation = .horizontal
         topRow.alignment = .centerY
         topRow.translatesAutoresizingMaskIntoConstraints = false
 
         // 底部操作：36pt 圆形按钮 + 底部小字（引擎名/已复制）+ Esc 关闭
-        let speakOrigButton = iconButton(symbol: "speaker.wave.1.fill", tooltip: "朗读原文", action: #selector(speakOriginal))
-        let speakButton = iconButton(symbol: "speaker.wave.2.fill", tooltip: "朗读译文", action: #selector(speakTranslation))
-        let copyButton = iconButton(symbol: "doc.on.doc", tooltip: "复制译文", action: #selector(copyTranslation))
-        let teachButton = iconButton(symbol: "pencil", tooltip: "纠正译法（记住）", action: #selector(teachCorrection))
-        pinButton = iconButton(symbol: "pin", tooltip: "固定窗口", action: #selector(togglePin))
+        let speakOrigButton = textButton(title: "🔊 原文", action: #selector(speakOriginal))
+        let speakButton = textButton(title: "🔊 译文", action: #selector(speakTranslation))
+        let copyButton = textButton(title: "⧉ 复制", action: #selector(copyTranslation))
+        let teachButton = textButton(title: "纠正", action: #selector(teachCorrection))
         let hintLabel = NSTextField(labelWithString: "Esc 关闭")
         hintLabel.font = .systemFont(ofSize: 11)
         hintLabel.textColor = .tertiaryLabelColor
@@ -130,7 +153,7 @@ final class PopupWindow: NSPanel {
         let actionSpacer = NSView()
         actionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         actionSpacer.translatesAutoresizingMaskIntoConstraints = false
-        let actions = NSStackView(views: [speakOrigButton, speakButton, copyButton, teachButton, pinButton, actionSpacer, statusLabel, hintLabel])
+        let actions = NSStackView(views: [speakOrigButton, speakButton, copyButton, teachButton, actionSpacer, statusLabel, hintLabel])
         actions.orientation = .horizontal
         actions.alignment = .centerY
         actions.spacing = 6
@@ -147,7 +170,13 @@ final class PopupWindow: NSPanel {
         bodyStack.alignment = .leading
         bodyStack.spacing = 8
         bodyStack.translatesAutoresizingMaskIntoConstraints = false
-        [originalLabel, resultLabel, alternatesStack].forEach {
+        makeLabel(explanationLabel, font: .systemFont(ofSize: 13), color: .labelColor)
+        explanationTitle.font = .systemFont(ofSize: 12, weight: .semibold)
+        explanationTitle.textColor = .secondaryLabelColor
+        explanationTitle.translatesAutoresizingMaskIntoConstraints = false
+        explanationTitle.isHidden = true
+        explanationLabel.isHidden = true
+        [originalLabel, resultLabel, explanationTitle, explanationLabel, alternatesStack].forEach {
             bodyStack.addArrangedSubview($0)
         }
         bodyStack.setCustomSpacing(10, after: resultLabel)
@@ -174,13 +203,28 @@ final class PopupWindow: NSPanel {
             originalLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
             resultLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
             alternatesStack.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
+            explanationLabel.widthAnchor.constraint(equalTo: bodyStack.widthAnchor),
         ])
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.spacing = 8
         contentStack.translatesAutoresizingMaskIntoConstraints = false
-        [topRow, bodyScroll, actions].forEach { contentStack.addArrangedSubview($0) }
+        followUpField.placeholderString = "继续提问"
+        followUpField.font = .systemFont(ofSize: 13)
+        followUpField.target = self
+        followUpField.action = #selector(sendFollowUp)
+        followUpField.translatesAutoresizingMaskIntoConstraints = false
+        followUpField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let sendButton = textButton(title: "➤", action: #selector(sendFollowUp))
+        sendButton.toolTip = "发送追问"
+        followUpRow.orientation = .horizontal
+        followUpRow.alignment = .centerY
+        followUpRow.spacing = 6
+        followUpRow.addArrangedSubview(followUpField)
+        followUpRow.addArrangedSubview(sendButton)
+        followUpRow.translatesAutoresizingMaskIntoConstraints = false
+        [topRow, bodyScroll, actions, followUpRow].forEach { contentStack.addArrangedSubview($0) }
         contentStack.setCustomSpacing(4, after: topRow)
         contentStack.setCustomSpacing(10, after: bodyScroll)
         effect.addSubview(contentStack)
@@ -192,6 +236,7 @@ final class PopupWindow: NSPanel {
             topRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             bodyScroll.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             actions.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
+            followUpRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
         ])
         escMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self, self.isVisible, event.keyCode == 53 else { return }
@@ -201,6 +246,19 @@ final class PopupWindow: NSPanel {
             guard let self = self, self.isVisible, event.keyCode == 53 else { return event }
             self.dismissByEsc()
             return nil // 吞掉 Esc，不让它再触发其他取消动作
+        }
+        // 未置顶默认点外关闭；置顶后点别处不消失
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.isVisible,
+                  PopupLogic.shouldDismissOnOutsideClick(pinned: self.pinned),
+                  !self.frame.contains(NSEvent.mouseLocation) else { return }
+            self.hide()
+        }
+        clickLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self = self, self.isVisible, event.window !== self,
+                  PopupLogic.shouldDismissOnOutsideClick(pinned: self.pinned) else { return event }
+            self.hide()
+            return event
         }
     }
 
@@ -236,6 +294,103 @@ final class PopupWindow: NSPanel {
             b.heightAnchor.constraint(equalToConstant: 36),
         ])
         return b
+    }
+
+    /// 带文字操作按钮（豆包式：🔊原文/🔊译文/⧉复制）
+    private func textButton(title: String, action: Selector) -> NSButton {
+        let b = NSButton(title: title, target: self, action: action)
+        b.bezelStyle = .rounded
+        b.font = .systemFont(ofSize: 12.5)
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return b
+    }
+
+    @objc private func toggleExplanation() {
+        TranslateSettings.shared.popupShowExplanation.toggle()
+        refreshExplanationVisibility()
+        if TranslateSettings.shared.popupShowExplanation { fetchExplanationIfNeeded() }
+    }
+
+    private func refreshExplanationVisibility() {
+        let on = TranslateSettings.shared.popupShowExplanation
+        explainButton.contentTintColor = on ? .controlAccentColor : nil
+        let ai = PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey)
+        if on && !ai {
+            explanationTitle.isHidden = false
+            explanationLabel.isHidden = false
+            explanationLabel.stringValue = "配置 AI 引擎（填 AI API Key）后可看解释；Google/DeepL 机翻不生成解释。"
+        } else {
+            let show = PopupLogic.showsExplanation(
+                showExplanation: on, apiKey: TranslateSettings.shared.apiKey)
+                && !currentExplanation.isEmpty
+            explanationTitle.isHidden = !show
+            explanationLabel.isHidden = !show
+            if show { explanationLabel.stringValue = currentExplanation }
+        }
+        followUpRow.isHidden = !PopupLogic.showsFollowUp(
+            apiKey: TranslateSettings.shared.apiKey)
+        resizeToContent()
+    }
+
+    private func fetchExplanationIfNeeded() {
+        guard TranslateSettings.shared.popupShowExplanation,
+              PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey),
+              !currentOriginal.isEmpty, !currentTranslation.isEmpty,
+              currentExplanation.isEmpty else { return }
+        let gen = generation
+        let orig = currentOriginal, trans = currentTranslation
+        explanationTitle.isHidden = false
+        explanationLabel.isHidden = false
+        explanationLabel.stringValue = "正在生成解释…"
+        resizeToContent()
+        explainTask?.cancel()
+        explainTask = Task { [weak self] in
+            do {
+                let text = try await TranslationService.shared.explain(
+                    original: orig, translation: trans)
+                await MainActor.run {
+                    guard let self, self.generation == gen else { return }
+                    self.currentExplanation = text
+                    self.refreshExplanationVisibility()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.generation == gen else { return }
+                    self.explanationLabel.stringValue = "解释生成失败：\(error.localizedDescription)"
+                    self.resizeToContent()
+                }
+            }
+        }
+    }
+
+    @objc private func sendFollowUp() {
+        let q = followUpField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, !currentOriginal.isEmpty else { return }
+        followUpField.stringValue = ""
+        let gen = generation
+        let orig = currentOriginal, trans = currentTranslation, expl = currentExplanation
+        statusLabel.stringValue = "正在回答…"
+        followUpTask?.cancel()
+        followUpTask = Task { [weak self] in
+            do {
+                let ans = try await TranslationService.shared.askFollowUp(
+                    original: orig, translation: trans, explanation: expl, question: q)
+                await MainActor.run {
+                    guard let self, self.generation == gen else { return }
+                    self.currentExplanation = (expl.isEmpty ? "" : expl + "\n\n")
+                        + "问：\(q)\n答：\(ans)"
+                    TranslateSettings.shared.popupShowExplanation = true
+                    self.statusLabel.stringValue = self.currentEngineName
+                    self.refreshExplanationVisibility()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self, self.generation == gen else { return }
+                    self.statusLabel.stringValue = "追问失败：\(error.localizedDescription)"
+                }
+            }
+        }
     }
 
     @objc private func copyTranslation() {
@@ -274,6 +429,8 @@ final class PopupWindow: NSPanel {
         pinButton.image = NSImage(systemSymbolName: pinned ? "pin.fill" : "pin",
                                   accessibilityDescription: "固定窗口")
         pinButton.contentTintColor = pinned ? .controlAccentColor : nil
+        pinButton.toolTip = pinned ? "已置顶（点别处不消失）" : "置顶（点别处不消失）"
+        statusLabel.stringValue = pinned ? "已置顶" : currentEngineName
     }
     @objc private func closePopup() { SpeechService.shared.stop(); orderOut(nil) }
 
@@ -282,10 +439,17 @@ final class PopupWindow: NSPanel {
 
     /// 对外隐藏：右键出菜单、切换 App 等场景调用
     func hide() { orderOut(nil) }
+    /// 右键菜单等外部场景：置顶时不消失（紧急取消仍走 hide 强关）
+    func hideIfNotPinned() { if !pinned { orderOut(nil) } }
+    var isPinned: Bool { pinned }
 
     override func cancelOperation(_ sender: Any?) { SpeechService.shared.stop(); orderOut(nil) }
 
     func show(original: String, near mouse: NSPoint) {
+        generation += 1
+        explainTask?.cancel(); followUpTask?.cancel()
+        currentExplanation = ""
+        followUpField.stringValue = ""
         currentTranslation = ""
         currentOriginal = original
         alternatesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -296,6 +460,7 @@ final class PopupWindow: NSPanel {
         currentEngineName = TranslateSettings.shared.engine.displayName
         statusLabel.stringValue = currentEngineName
         spinner.startAnimation(nil)
+        refreshExplanationVisibility()
 
         var frame = self.frame
         frame.size.width = 380
@@ -354,6 +519,7 @@ final class PopupWindow: NSPanel {
         alternatesStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         alternatesStack.isHidden = true
         resizeToContent()
+        fetchExplanationIfNeeded()
     }
 
     /// 多引擎对照：主结果之外的引擎译文纵向排列在主结果下方

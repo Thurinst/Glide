@@ -78,6 +78,7 @@ final class SettingsWindowController: NSWindowController {
     private let deepSeekVoicePopup = NSPopUpButton()
     private let deepSeekKeyField = NSSecureTextField(string: "")
     private let showOriginalCheck = NSButton(checkboxWithTitle: "弹窗里同时显示原文", target: nil, action: nil)
+    private let popupExplainCheck = NSButton(checkboxWithTitle: "弹窗里翻译+解释同时呈现（需配置 AI 引擎）", target: nil, action: nil)
     private let clipboardCheck = NSButton(checkboxWithTitle: "辅助功能读不到时，用 Cmd+C 兜底（推荐开）", target: nil, action: nil)
 
     // MARK: 翻译服务
@@ -202,7 +203,7 @@ final class SettingsWindowController: NSWindowController {
         guard let content = window?.contentView else { return }
 
         // ---- 通用 ----
-        for check in [launchCheck, autoUpdateCheck, statusBarNameCheck, autoCheck, dragSelectCheck, doubleClickSelectCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, clipboardCheck] {
+        for check in [launchCheck, autoUpdateCheck, statusBarNameCheck, autoCheck, dragSelectCheck, doubleClickSelectCheck, popButtonCheck, recordHistoryCheck, clipboardWatchCheck, autoSpeakCheck, showOriginalCheck, popupExplainCheck, clipboardCheck] {
             check.target = self
             check.action = #selector(saveAll)
         }
@@ -285,6 +286,8 @@ final class SettingsWindowController: NSWindowController {
             row("DeepSeek Key（添加后出现 DeepSeek 朗读）：", deepSeekKeyField),
             deepSeekHintLabel!,
             showOriginalCheck,
+            popupExplainCheck,
+            hint("解释与底部「继续提问」只在已配置 AI 引擎（填了 AI API Key）时出现；Google/DeepL 机翻不生成解释。弹窗里也可点「解释」临时开关。"),
             clipboardCheck,
             hint("划词翻译需要系统权限：系统设置 → 隐私与安全性 → 系统与应用保护覆盖，添加「无感翻译」并设为「始终允许」。"),
         ])
@@ -431,6 +434,7 @@ final class SettingsWindowController: NSWindowController {
         clipboardWatchCheck.state = s.clipboardWatch ? .on : .off
         autoSpeakCheck.state = s.autoSpeak ? .on : .off
         showOriginalCheck.state = s.showOriginal ? .on : .off
+        popupExplainCheck.state = s.popupShowExplanation ? .on : .off
         clipboardCheck.state = (UserDefaults.standard.object(forKey: "clipboardFallback") as? Bool ?? true) ? .on : .off
         // 所选音色已卸载时下拉回落「系统默认」显示（偏好值保留，朗读时自动回退）
         chineseVoicePopup.selectItem(at: chineseVoiceIDs.firstIndex(of: s.chineseVoiceID) ?? 0)
@@ -557,6 +561,7 @@ final class SettingsWindowController: NSWindowController {
             ? "deepseek" : "system"
         s.deepSeekVoice = deepSeekVoicePopup.indexOfSelectedItem == 1 ? "tide" : "stella"
         s.showOriginal = showOriginalCheck.state == .on
+        s.popupShowExplanation = popupExplainCheck.state == .on
         s.setEngineEnabled(googleCheck.state == .on, for: .googleFree)
         s.setEngineEnabled(deepLCheck.state == .on, for: .deepL)
         s.setEngineEnabled(aiCheck.state == .on, for: .openAI)

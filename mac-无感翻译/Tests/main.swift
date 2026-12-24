@@ -1428,5 +1428,22 @@ do {
           "ui drilldown auto not counted as manual click")
 } catch { check(false, "ui logic threw: \(error)") }
 
+check(PopupLogic.aiConfigured(apiKey: " sk-x ")
+      && !PopupLogic.aiConfigured(apiKey: "  "),
+      "popup ai configured only with key")
+check(PopupLogic.showsFollowUp(apiKey: "k")
+      && !PopupLogic.showsFollowUp(apiKey: ""),
+      "popup followup only with ai")
+check(PopupLogic.showsExplanation(showExplanation: true, apiKey: "k")
+      && !PopupLogic.showsExplanation(showExplanation: true, apiKey: "")
+      && !PopupLogic.showsExplanation(showExplanation: false, apiKey: "k"),
+      "popup explanation switch plus ai")
+check(PopupLogic.shouldDismissOnOutsideClick(pinned: false)
+      && !PopupLogic.shouldDismissOnOutsideClick(pinned: true),
+      "popup pinned survives outside click")
+check(PopupLogic.followUpContext(original: "brake", translation: "制动",
+      explanation: "汽车制动", question: "为什么").contains("解释：汽车制动"),
+      "popup followup carries context")
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)
