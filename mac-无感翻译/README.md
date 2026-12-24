@@ -107,3 +107,4 @@ build.sh                  一键编译成 .app
 
 <!-- CI retrigger 2026-12-24 p1a after CI 81 runner cancel -->
 <!-- ci retrigger p2a -->
+<!-- ci retrigger p2a 2 -->
