@@ -282,3 +282,54 @@ final class IdentityPageView: NSView {
     }
 
 }
+
+/// 原型 9 页补齐：划词弹窗 / 截图翻译 / 关于均为真实可用入口，不做假页。
+final class FeaturePageView: NSView {
+    enum Kind { case popup, screenshot, about }
+    private let kind: Kind
+    private let demoPopup = PopupWindow()
+    private let statusLabel = wrappingLabel("", font: DesignSystem.hintFont, color: DesignSystem.secondaryText)
+    init(kind: Kind) {
+        self.kind = kind
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        let title: String; let symbol: String; let lines: [String]; let actions: [(String, Selector)]
+        switch kind {
+        case .popup:
+            title = SidebarPage.popup.title; symbol = SidebarPage.popup.symbol
+            lines = ["在任意 App 里选中文字，或双击单词，译文会以小弹窗出现。", "弹窗里可朗读原文、朗读译文、复制译文、纠正译法和固定窗口；按 Esc 或点击外部关闭。", "P1 待做：翻译/解释同屏开关、底部继续提问、置顶后点别处不消失与拖动升级。当前页先交付真实入口与演示。"]
+            actions = [("演示划词弹窗", #selector(showDemoPopup))]
+        case .screenshot:
+            title = SidebarPage.screenshot.title; symbol = SidebarPage.screenshot.symbol
+            lines = ["按 ⌥S 后框选屏幕文字，本地 OCR 识别后翻译；⌥⇧S 为静默 OCR，只复制识别文字。", "框选时按 Esc、右键或点小框可取消；重复触发不会叠加遮罩。", "P1/后续待做：冻结选区、动态选区、定点预设三模式。当前交付现有截图翻译与静默 OCR 真实入口。"]
+            actions = [("开始截图翻译", #selector(startScreenshot)), ("开始静默 OCR", #selector(startSilentOCR))]
+        case .about:
+            title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
+            let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p1b）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：A 点词条详情直接显示原文+译法+朗读；B 侧栏补齐 9 页与关于页；C 开发包按 p1b 命名。"]
+            actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
+        }
+        var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }
+        for (name, sel) in actions {
+            let b = NSButton(title: name, target: self, action: sel); b.bezelStyle = .rounded; views.append(b)
+        }
+        views.append(statusLabel)
+        let body = NSStackView(views: views)
+        let page = scrollingPage(title: pageTitle(title, symbol: symbol), body: body)
+        addSubview(page)
+        NSLayoutConstraint.activate([page.topAnchor.constraint(equalTo: topAnchor), page.leadingAnchor.constraint(equalTo: leadingAnchor), page.trailingAnchor.constraint(equalTo: trailingAnchor), page.bottomAnchor.constraint(equalTo: bottomAnchor)])
+        for v in views { v.widthAnchor.constraint(lessThanOrEqualTo: body.widthAnchor).isActive = true }
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    @objc private func showDemoPopup() {
+        demoPopup.show(original: "volume", near: NSEvent.mouseLocation)
+        demoPopup.showResult("音量（演示译法）")
+        statusLabel.stringValue = "演示弹窗已打开：可朗读、复制、固定，按 Esc 关闭。"
+    }
+    @objc private func startScreenshot() { ScreenshotOCR.shared.start(silent: false) }
+    @objc private func startSilentOCR() { ScreenshotOCR.shared.start(silent: true) }
+    @objc private func checkUpdates() { AppUpdater.shared.checkForUpdates() }
+    @objc private func checkPermission() {
+        statusLabel.stringValue = AXIsProcessTrusted() ? "辅助功能权限已开启。" : "辅助功能权限未开启：请到系统设置 → 隐私与安全性 → 辅助功能中勾选无感翻译。"
+    }
+}

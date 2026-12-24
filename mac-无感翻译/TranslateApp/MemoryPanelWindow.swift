@@ -268,7 +268,7 @@ final class MemoryPanelWindowController: NSWindowController,
         tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
         tableScroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        detailText.string = "点上面任意词条，这里会显示原文、译法和上下文。"
+        detailText.string = "词条详情\n\n点下方任意词条，这里会直接同时显示原文、译法和朗读按钮，不需要先加入今日复习。"
         speakOriginalButton.target = self
         speakOriginalButton.action = #selector(speakDetailOriginal)
         speakTranslationButton.target = self
@@ -390,7 +390,7 @@ final class MemoryPanelWindowController: NSWindowController,
             stepTitle(0, "先想译法，再点「显示译法」，最后标记记得或不记得。"),
             reviewCard,
             stepTitle(1, "搜索或点一行词条，下方详情会显示原文、译法和朗读；再点「加入今日复习」。"),
-            searchRow, tableScroll, detailCard,
+            searchRow, detailCard, tableScroll,
             advButton, advanced,
         ])
         stack.orientation = .vertical
@@ -811,7 +811,7 @@ final class MemoryPanelWindowController: NSWindowController,
                     ? "暂无可用译法（先翻译一次，或点「纠正译法」直接指定）"
                     : detail.presentation.translation
                 self.detailText.string =
-                    "原文：\(detail.state.lemma)\n\n"
+                    "词条详情\n\n原文：\(detail.state.lemma)\n\n"
                     + "译法：\(translation)\n"
                     + "译法来源：\(detail.presentation.source.isEmpty ? "暂无" : detail.presentation.source)\n"
                     + "上下文：\(detail.presentation.context.isEmpty ? (apps.isEmpty ? "无" : apps) : detail.presentation.context)\n"

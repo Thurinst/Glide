@@ -632,6 +632,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 view = SoulPageView()
             case .identity:
                 view = IdentityPageView()
+            case .popup:
+                view = FeaturePageView(kind: .popup)
+            case .screenshot:
+                view = FeaturePageView(kind: .screenshot)
+            case .about:
+                view = FeaturePageView(kind: .about)
             case .settings:
                 if settingsWC == nil {
                     settingsWC = SettingsWindowController()

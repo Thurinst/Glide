@@ -8,16 +8,19 @@ import Foundation
 // MARK: 侧边栏导航
 
 enum SidebarPage: String, CaseIterable {
-    case translate, statistics, memory, soul, identity, settings
+    case translate, popup, screenshot, statistics, memory, soul, identity, settings, about
 
     var title: String {
         switch self {
-        case .translate: return "翻译"
-        case .statistics: return "统计"
+        case .translate: return "主窗口"
+        case .popup: return "划词弹窗"
+        case .screenshot: return "截图翻译"
+        case .statistics: return "使用统计"
         case .memory: return "我的记忆"
         case .soul: return "Wuglow 的灵魂"
         case .identity: return "产品身份"
         case .settings: return "设置"
+        case .about: return "关于"
         }
     }
 
@@ -25,11 +28,14 @@ enum SidebarPage: String, CaseIterable {
     var symbol: String {
         switch self {
         case .translate: return "character.bubble"
+        case .popup: return "text.cursor"
+        case .screenshot: return "camera.viewfinder"
         case .statistics: return "chart.bar"
         case .memory: return "cylinder.split.1x2"
         case .soul: return "sparkles"
         case .identity: return "person.text.rectangle"
         case .settings: return "gearshape"
+        case .about: return "info.circle"
         }
     }
 
