@@ -110,3 +110,5 @@ build.sh                  一键编译成 .app
 <!-- ci retrigger p2a 2 -->
 <!-- ci retrigger p2a 3 -->
 <!-- ci retrigger p2a 4 -->
+
+<!-- ci retrigger p2c -->
