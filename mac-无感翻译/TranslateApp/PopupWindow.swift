@@ -126,7 +126,8 @@ final class PopupWindow: NSPanel {
         dragHandle.textColor = .tertiaryLabelColor
         dragHandle.toolTip = "拖动弹窗"
         dragHandle.translatesAutoresizingMaskIntoConstraints = false
-        pinButton = iconButton(symbol: "pin", tooltip: "置顶（点别处不消失）", action: #selector(togglePin))
+        pinButton = textButton(title: "📌 置顶", action: #selector(togglePin))
+        pinButton.toolTip = "置顶（点别处不消失，Esc 仍可关闭）"
         let closeButton = trafficCloseButton()
         spinner.style = .spinning
         spinner.controlSize = .small
@@ -426,10 +427,9 @@ final class PopupWindow: NSPanel {
     }
     @objc private func togglePin() {
         pinned.toggle()
-        pinButton.image = NSImage(systemSymbolName: pinned ? "pin.fill" : "pin",
-                                  accessibilityDescription: "固定窗口")
+        pinButton.title = pinned ? "📌 已置顶" : "📌 置顶"
         pinButton.contentTintColor = pinned ? .controlAccentColor : nil
-        pinButton.toolTip = pinned ? "已置顶（点别处不消失）" : "置顶（点别处不消失）"
+        pinButton.toolTip = pinned ? "已置顶（点别处不消失，Esc 仍可关闭）" : "置顶（点别处不消失，Esc 仍可关闭）"
         statusLabel.stringValue = pinned ? "已置顶" : currentEngineName
     }
     @objc private func closePopup() { SpeechService.shared.stop(); orderOut(nil) }
