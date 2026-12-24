@@ -676,7 +676,7 @@ final class MemoryService {
                 next_review_at = excluded.next_review_at,
                 updated_at = excluded.updated_at;
             """,
-            [.text(termID), .double(now.timeIntervalSince1970),
+            [.text(termID), .double(now.timeIntervalSince1970 - 1),
              .double(max(1, existing?.stability ?? 1)),
              .double(existing?.difficulty ?? 0),
              .int(existing?.reviewCount ?? 0),
