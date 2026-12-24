@@ -193,8 +193,6 @@ final class PopupWindow: NSPanel {
             equalToConstant: 80)
         bodyHeightConstraint?.isActive = true
         NSLayoutConstraint.activate([
-            bodyDoc.widthAnchor.constraint(
-                equalTo: bodyScroll.contentView.widthAnchor),
             bodyStack.topAnchor.constraint(equalTo: bodyDoc.topAnchor),
             bodyStack.leadingAnchor.constraint(equalTo: bodyDoc.leadingAnchor),
             bodyStack.trailingAnchor.constraint(equalTo: bodyDoc.trailingAnchor),

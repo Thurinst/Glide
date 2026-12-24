@@ -151,8 +151,8 @@ final class StatisticsWindowController: NSWindowController,
         drilldownTable.usesAlternatingRowBackgroundColors = true
         drilldownTable.rowHeight = 24
         let tableScroll = NSScrollView()
-        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.documentView = drilldownTable
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
         tableScroll.heightAnchor.constraint(
             greaterThanOrEqualToConstant: 140).isActive = true

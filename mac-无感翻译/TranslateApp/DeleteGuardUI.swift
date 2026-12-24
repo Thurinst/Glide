@@ -24,7 +24,11 @@ final class GuardedDeleteButton: NSButton {
             imagePosition = compact ? .imageAbove : .imageLeading
         }
         toolTip = title
+        imageHugsTitle = true
         translatesAutoresizingMaskIntoConstraints = false
+        if compact {
+            heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }

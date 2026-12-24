@@ -128,7 +128,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         searchField.translatesAutoresizingMaskIntoConstraints = false
 
         let historyColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("HistoryColumn"))
-        historyColumn.width = 200; historyColumn.minWidth = 100; historyColumn.maxWidth = 10000
+        historyColumn.width = 160; historyColumn.minWidth = 80; historyColumn.maxWidth = 10000
         historyTable.addTableColumn(historyColumn)
         DesignSystem.configureTable(historyTable)
         historyTable.headerView = nil
@@ -196,11 +196,21 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyClearButton.onStateHint = { [weak self] hint in
             self?.setStatus(hint, isError: true)
         }
-        let historyToolbar = NSStackView(views: [historyFavButton, historySpeakButton, historyCopyButton, historyDeleteButton, historyExportButton, historyClearButton])
-        historyToolbar.orientation = .horizontal
-        historyToolbar.alignment = .centerY
-        historyToolbar.distribution = .fillEqually
-        historyToolbar.spacing = DesignSystem.space4
+        // 两行三列：单行六个按钮在 202pt 历史列里每个仅约 30pt、间距 2pt，
+        // 图标与文字挤成一团；两行后每钮约 60pt，间距与底部留白都舒展。
+        let historyToolbarRow1 = NSStackView(views: [historyFavButton, historySpeakButton, historyCopyButton])
+        let historyToolbarRow2 = NSStackView(views: [historyDeleteButton, historyExportButton, historyClearButton])
+        for row in [historyToolbarRow1, historyToolbarRow2] {
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.distribution = .fillEqually
+            row.spacing = DesignSystem.space12
+            row.translatesAutoresizingMaskIntoConstraints = false
+        }
+        let historyToolbar = NSStackView(views: [historyToolbarRow1, historyToolbarRow2])
+        historyToolbar.orientation = .vertical
+        historyToolbar.alignment = .leading
+        historyToolbar.spacing = DesignSystem.space8
         historyToolbar.translatesAutoresizingMaskIntoConstraints = false
 
         let historyStack = NSStackView(views: [historyTitleRow, searchField, tableScroll, historyToolbar])
@@ -209,18 +219,20 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         historyStack.spacing = DesignSystem.space8
         historyStack.translatesAutoresizingMaskIntoConstraints = false
         historyStack.setCustomSpacing(DesignSystem.space12, after: historyTitleRow)
-        historyStack.setCustomSpacing(DesignSystem.space12, after: tableScroll)
+        historyStack.setCustomSpacing(DesignSystem.space16, after: tableScroll)
         sidebarView.addSubview(historyStack)
         sidebarView.addSubview(historyEmptyView)
         NSLayoutConstraint.activate([
             historyStack.topAnchor.constraint(equalTo: sidebarView.topAnchor, constant: 14),
             historyStack.leadingAnchor.constraint(equalTo: sidebarView.leadingAnchor, constant: 14),
             historyStack.trailingAnchor.constraint(equalTo: sidebarView.trailingAnchor, constant: -14),
-            historyStack.bottomAnchor.constraint(equalTo: sidebarView.bottomAnchor, constant: -14),
+            historyStack.bottomAnchor.constraint(equalTo: sidebarView.bottomAnchor, constant: -20),
             historyTitleRow.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
             searchField.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
             tableScroll.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
             historyToolbar.widthAnchor.constraint(equalTo: historyStack.widthAnchor),
+            historyToolbarRow1.widthAnchor.constraint(equalTo: historyToolbar.widthAnchor),
+            historyToolbarRow2.widthAnchor.constraint(equalTo: historyToolbar.widthAnchor),
             historyEmptyView.centerXAnchor.constraint(equalTo: tableScroll.centerXAnchor),
             historyEmptyView.centerYAnchor.constraint(equalTo: tableScroll.centerYAnchor),
             historyEmptyView.widthAnchor.constraint(lessThanOrEqualTo: tableScroll.widthAnchor, constant: -DesignSystem.space16),
@@ -262,13 +274,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         inputView.delegate = self
         inputView.textContainerInset = NSSize(width: 12, height: 8)
         // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
-        inputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
-        inputView.isVerticallyResizable = true
-        inputView.isHorizontallyResizable = false
-        inputView.autoresizingMask = [.width]
-        inputView.textContainer?.widthTracksTextView = true
-        inputView.minSize = NSSize(width: 0, height: 0)
-        inputView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        DesignSystem.configureWrappingTextView(inputView)
         inputView.drawsBackground = false
         inputView.backgroundColor = .clear
         let inputScroll = NSScrollView()
@@ -305,13 +311,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         outputView.delegate = self
         outputView.textContainerInset = NSSize(width: 12, height: 8)
         // 关键：NSTextView() 默认是 0 尺寸，必须配成可随滚动视图伸缩，否则文字画不出来、也点不进去
-        outputView.frame = NSRect(x: 0, y: 0, width: 400, height: 200)
-        outputView.isVerticallyResizable = true
-        outputView.isHorizontallyResizable = false
-        outputView.autoresizingMask = [.width]
-        outputView.textContainer?.widthTracksTextView = true
-        outputView.minSize = NSSize(width: 0, height: 0)
-        outputView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        DesignSystem.configureWrappingTextView(outputView)
         outputView.drawsBackground = false
         outputView.backgroundColor = .clear
         let outputScroll = NSScrollView()

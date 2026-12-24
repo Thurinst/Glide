@@ -228,7 +228,9 @@ enum DesignSystem {
         button.font = toolbarButtonFont
         button.contentTintColor = secondaryText
         button.toolTip = tooltip
+        button.imageHugsTitle = true
         button.translatesAutoresizingMaskIntoConstraints = false
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
         return button
     }
 
@@ -311,14 +313,58 @@ enum DesignSystem {
         }
     }
 
-    /// 统一滚动区：底部留白，滚动条不遮挡内容
+    /// 统一滚动区：文档宽度始终等于可见 clip 宽度。
+    /// NSTextView/NSTableView 若只靠 autoresizingMask，窗口变窄后会保留旧的
+    /// 排版宽度（实测 997 > 可见 612、234 > 202），右侧文字被硬裁且无横滚。
+    /// 因此用 Auto Layout 把 documentView 宽度钉到 contentView，窗口缩放即重排。
     static func configureScrollView(_ scroll: NSScrollView, bottomInset: CGFloat = 24) {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 12)
+        // 右侧不留 contentInset：overlay 滚动条浮在内容上，
+        // inset 会让文档排版宽与可见宽不一致，正是裁切来源之一。
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: bottomInset, right: 0)
+        guard let doc = scroll.documentView else { return }
+        doc.translatesAutoresizingMaskIntoConstraints = false
+        let alreadyPinned = scroll.contentView.constraints.contains {
+            $0.identifier == "wuglow.documentWidth"
+        } || doc.constraints.contains { $0.identifier == "wuglow.documentWidth" }
+        if !alreadyPinned {
+            let width = doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor)
+            width.identifier = "wuglow.documentWidth"
+            width.isActive = true
+        }
+        if let text = doc as? NSTextView {
+            configureWrappingTextView(text)
+            let heightPinned = doc.constraints.contains {
+                $0.identifier == "wuglow.documentMinHeight"
+            }
+            if !heightPinned {
+                let height = doc.heightAnchor.constraint(
+                    greaterThanOrEqualTo: scroll.contentView.heightAnchor)
+                height.identifier = "wuglow.documentMinHeight"
+                height.isActive = true
+            }
+        }
+        if let table = doc as? NSTableView {
+            configureTable(table)
+        }
+    }
+
+    /// 文本视图随可见容器宽度换行：容器宽跟随 text view，
+    /// text view 宽由 configureScrollView 钉到 clip 宽，禁止固定排版宽。
+    static func configureWrappingTextView(_ text: NSTextView) {
+        text.isHorizontallyResizable = false
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.textContainer?.lineFragmentPadding = 0
+        text.minSize = NSSize(width: 0, height: 0)
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                              height: CGFloat.greatestFiniteMagnitude)
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
 
     /// 只读长文本滚动区：详情/画像/长段落统一用它，内部滚动不撑窗。
@@ -330,14 +376,8 @@ enum DesignSystem {
         text.font = secondaryButtonFont
         text.textColor = textColorForScrollingText
         text.drawsBackground = false
-        text.isHorizontallyResizable = false
-        text.isVerticallyResizable = true
-        text.autoresizingMask = [.width]
-        text.textContainer?.widthTracksTextView = true
+        configureWrappingTextView(text)
         text.textContainerInset = NSSize(width: 8, height: 8)
-        text.minSize = NSSize(width: 0, height: 0)
-        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
-                              height: CGFloat.greatestFiniteMagnitude)
         let scroll = NSScrollView()
         scroll.documentView = text
         configureScrollView(scroll, bottomInset: 12)

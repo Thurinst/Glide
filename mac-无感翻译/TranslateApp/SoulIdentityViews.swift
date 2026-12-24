@@ -304,7 +304,7 @@ final class FeaturePageView: NSView {
         case .about:
             title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
-            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2b）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：关于页更新到 p2b；划词弹窗页改为已实现说明；弹窗补明确「📌 置顶」按钮，置顶后点别处不消失、Esc 仍可关闭。"]
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2b）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：关于页更新到 p2b；划词弹窗页改为已实现说明；弹窗补明确「📌 置顶」按钮，置顶后点别处不消失、Esc 仍可关闭；主窗口原文/译文随可见宽度换行不再右侧裁切，历史列表不超可见宽，底部工具栏两行舒展布局。"]
             actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
         }
         var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }

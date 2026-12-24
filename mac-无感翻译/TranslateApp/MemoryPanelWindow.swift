@@ -260,8 +260,8 @@ final class MemoryPanelWindowController: NSWindowController,
         tableView.usesAlternatingRowBackgroundColors = true
         tableView.rowHeight = 24
         let tableScroll = NSScrollView()
-        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.documentView = tableView
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
         tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
         tableScroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
