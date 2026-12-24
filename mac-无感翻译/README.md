@@ -100,3 +100,9 @@ build.sh                  一键编译成 .app
 <!-- CI retrigger 2026-12-24 memory flow layout retry 4 -->
 
 <!-- CI retrigger 2026-12-24 p1a stage package retry 5 -->
+
+<!-- CI retrigger 2026-12-24 p1a after queue cancel -->
+
+<!-- CI retrigger 2026-12-24 p1a after CI 79 queue cancel -->
+
+<!-- CI retrigger 2026-12-24 p1a after CI 80 runner cancel -->
