@@ -42,7 +42,7 @@ final class PopupWindow: NSPanel {
     private var generation = 0
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 380, height: 150),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 340, height: 150),
                    styleMask: [.nonactivatingPanel, .fullSizeContentView],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -62,7 +62,7 @@ final class PopupWindow: NSPanel {
         // 矩形四角就漏出白/黑色；改成容器 NSView 的 layer 裁剪，合成时整个效果被裁进圆角矩形
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 16
+        container.layer?.cornerRadius = 14
         container.layer?.masksToBounds = true
         container.layer?.backgroundColor = NSColor.clear.cgColor
         container.autoresizingMask = [.width, .height]
@@ -74,7 +74,7 @@ final class PopupWindow: NSPanel {
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 16
+        effect.layer?.cornerRadius = 14
         effect.layer?.masksToBounds = true
         effect.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(effect)
@@ -92,7 +92,7 @@ final class PopupWindow: NSPanel {
             label.usesSingleLineMode = false
             label.cell?.wraps = true
             // 告诉 Auto Layout 这行最多 348pt 宽（窗口 380 － 左右各 16 边距），否则它按单行不换行量高度，译文就横着冲出屏幕
-            label.preferredMaxLayoutWidth = 348
+            label.preferredMaxLayoutWidth = 304
             label.maximumNumberOfLines = 0
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.isSelectable = true
@@ -101,8 +101,8 @@ final class PopupWindow: NSPanel {
             label.isBordered = false
             label.translatesAutoresizingMaskIntoConstraints = false
         }
-        makeLabel(originalLabel, font: .systemFont(ofSize: 12.5), color: .secondaryLabelColor)
-        makeLabel(resultLabel, font: .systemFont(ofSize: 16), color: .labelColor)
+        makeLabel(originalLabel, font: .systemFont(ofSize: 19, weight: .bold), color: .labelColor)
+        makeLabel(resultLabel, font: .systemFont(ofSize: 14.5), color: .labelColor)
         // 底部小灰字：单行，超长截断，不挤占按钮
         statusLabel.font = .systemFont(ofSize: 11)
         statusLabel.textColor = .tertiaryLabelColor
@@ -226,10 +226,10 @@ final class PopupWindow: NSPanel {
         contentStack.setCustomSpacing(10, after: bodyScroll)
         effect.addSubview(contentStack)
         NSLayoutConstraint.activate([
-            contentStack.topAnchor.constraint(equalTo: effect.topAnchor, constant: 12),
-            contentStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 16),
-            contentStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -16),
-            contentStack.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -12),
+            contentStack.topAnchor.constraint(equalTo: effect.topAnchor, constant: 16),
+            contentStack.leadingAnchor.constraint(equalTo: effect.leadingAnchor, constant: 18),
+            contentStack.trailingAnchor.constraint(equalTo: effect.trailingAnchor, constant: -18),
+            contentStack.bottomAnchor.constraint(equalTo: effect.bottomAnchor, constant: -16),
             topRow.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             bodyScroll.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
             actions.widthAnchor.constraint(equalTo: contentStack.widthAnchor),
@@ -267,13 +267,13 @@ final class PopupWindow: NSPanel {
         b.isBordered = false
         b.toolTip = "关闭（Esc）"
         b.wantsLayer = true
-        b.layer?.backgroundColor = NSColor(red: 1.0, green: 0.37, blue: 0.34, alpha: 1.0).cgColor
-        b.layer?.cornerRadius = 8
-        b.contentTintColor = .white
+        b.layer?.backgroundColor = NSColor.quaternaryLabelColor.cgColor
+        b.layer?.cornerRadius = 11
+        b.contentTintColor = .secondaryLabelColor
         b.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            b.widthAnchor.constraint(equalToConstant: 16),
-            b.heightAnchor.constraint(equalToConstant: 16),
+            b.widthAnchor.constraint(equalToConstant: 22),
+            b.heightAnchor.constraint(equalToConstant: 22),
         ])
         return b
     }
@@ -481,7 +481,7 @@ final class PopupWindow: NSPanel {
         let bodyH = min(360, max(40, bodyStack.fittingSize.height))
         bodyHeightConstraint?.constant = bodyH
         contentView?.layoutSubtreeIfNeeded()
-        let contentH = contentStack.fittingSize.height + 24
+        let contentH = contentStack.fittingSize.height + 32
         var h = min(500, max(120, contentH))
         let visible = (self.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         if h > visible.height, visible.height > 0 { h = visible.height }
@@ -529,7 +529,7 @@ final class PopupWindow: NSPanel {
             label.lineBreakMode = .byWordWrapping
             label.usesSingleLineMode = false
             label.cell?.wraps = true
-            label.preferredMaxLayoutWidth = 348
+            label.preferredMaxLayoutWidth = 304
             label.maximumNumberOfLines = 0
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.isSelectable = true
