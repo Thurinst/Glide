@@ -305,7 +305,7 @@ final class FeaturePageView: NSView {
         case .about:
             title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
-            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2g）", "作者：Pudding", "\(ProductIdentity.positioning) · \(ProductIdentity.mission)", "\(ProductIdentity.summary)", "身份：Wuglow 是谁（本页）；灵魂：如何工作；记忆：了解你什么，可改可删；统计只记做过什么。推断永远标注，未确认不生效。它不是聊天人设。", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：按原型重构主窗口（导航内边距、历史栏可拖宽、原文/译文操作分置、重新翻译为手动重试）、划词/截图页说明填实、按钮普通宽度、统计数字不溢出且点行看完整内容、历史去重记次数、脏前缀清理、记忆字段改名、灵魂偏好注入 AI 翻译、产品身份合并进关于、设置删重复关于页。"]
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2h）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：按原 HTML 原型恢复「产品身份」单独页，侧栏恢复原型 9 页；关于页只保留版本/作者与更新入口，身份介绍不再重复。"]
             actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
         }
         var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }

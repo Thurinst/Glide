@@ -1342,7 +1342,7 @@ do {
         preferred: "deepseek", resolvedDeepSeekKey: "k") == .deepseek,
         "ui speech keeps deepseek with key")
 
-    check(SidebarPage.allCases.count == 8, "ui sidebar eight pages")
+    check(SidebarPage.allCases.count == 9, "ui sidebar nine pages")
     check(SidebarPage.memory.isPersonalization
           && SidebarPage.soul.isPersonalization
           && SidebarPage.identity.isPersonalization
@@ -1354,7 +1354,7 @@ do {
     check(SidebarPage.sidebarWidth(windowWidth: 1200)
           == SidebarPage.expandedWidth,
           "ui sidebar expands wide")
-    check(Set(SidebarPage.allCases.map(\.symbol)).count == 8,
+    check(Set(SidebarPage.allCases.map(\.symbol)).count == 9,
           "ui sidebar distinct symbols")
 
     var soul = SoulPreferences.default

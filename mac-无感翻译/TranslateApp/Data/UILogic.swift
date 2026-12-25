@@ -9,8 +9,8 @@ import Foundation
 
 enum SidebarPage: String, CaseIterable {
     case translate, popup, screenshot, statistics, memory, soul, identity, settings, about
-    /// 产品身份已合并进「关于」，导航不再单列（case 保留兼容旧引用）
-    static var allCases: [SidebarPage] { [.translate,.popup,.screenshot,.statistics,.memory,.soul,.settings,.about] }
+    /// 与原型一致的 9 页：主窗口/划词弹窗/截图翻译/使用统计/我的记忆/
+    /// Wuglow 的灵魂/产品身份/设置/关于（机主定版按原 HTML 原型）
 
     var title: String {
         switch self {
