@@ -412,7 +412,7 @@ final class MemoryPanelWindowController: NSWindowController,
         doc.addSubview(stack)
         pageScroll.documentView = doc
         // 外层容器底部留白：页面滚动视口下沿距窗口底 ≥24pt，
-        // 词条列表容器不可能铺到窗口下沿（p2d 实测超出 49px 被裁）。
+        // 词条列表容器不可能铺到窗口下沿（p2d 实测超出 49px 被裁，p2e 修复）。
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(pageScroll)
