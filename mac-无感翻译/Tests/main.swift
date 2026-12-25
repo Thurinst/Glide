@@ -1447,22 +1447,24 @@ check(PopupLogic.followUpContext(original: "brake", translation: "制动",
 
 check(SecretEditLogic.isConfigured(flag: true, legacyValue: nil)
       && SecretEditLogic.isConfigured(flag: false, legacyValue: "k")
+      && SecretEditLogic.isConfigured(flag: nil, legacyValue: nil)
+      && SecretEditLogic.isConfigured(flag: nil, legacyValue: "")
       && !SecretEditLogic.isConfigured(flag: false, legacyValue: nil)
       && !SecretEditLogic.isConfigured(flag: false, legacyValue: ""),
-      "p2f configured flag without keychain read")
+      "keychain lazy legacy flag fallback")
 check(!SecretEditLogic.shouldSave(dirty: false, loadedValue: nil,
                                   currentValue: ""),
-      "p2f untouched empty field keeps stored key")
+      "keychain lazy untouched empty field keeps stored key")
 check(SecretEditLogic.shouldSave(dirty: true, loadedValue: nil,
                                  currentValue: "new")
       && SecretEditLogic.shouldSave(dirty: true, loadedValue: nil,
                                     currentValue: ""),
-      "p2f typed value or intentional clear saves")
+      "keychain lazy typed value or intentional clear saves")
 check(!SecretEditLogic.shouldSave(dirty: false, loadedValue: "k",
                                   currentValue: "k")
       && SecretEditLogic.shouldSave(dirty: false, loadedValue: "k",
                                     currentValue: "k2"),
-      "p2f revealed key saves only when changed")
+      "keychain lazy revealed key saves only when changed")
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

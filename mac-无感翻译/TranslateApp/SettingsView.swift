@@ -95,7 +95,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
     // MARK: 快捷键
     private var hotkeyButtons: [HotkeyRecordButton] = []
     private var rootView: NSView?
-    // 钥匙串惰性读取（p2f）：打开/构建设置页不读机密，字段先空着；
+    // 钥匙串惰性读取（下一批）：打开/构建设置页不读机密，字段先空着；
     // 只有用户输入（dirty）或点「显示/编辑」异步读回后改动才保存，
     // 留空保持原 Key 不变，绝不因未读而把已存 Key 清掉。
     private var dirtySecrets: Set<String> = []
@@ -604,7 +604,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
         applyLaunchAtLogin()
     }
 
-    // MARK: 钥匙串惰性读取（p2f）
+    // MARK: 钥匙串惰性读取（下一批）
 
     func controlTextDidChange(_ obj: Notification) {
         guard let field = obj.object as? NSTextField else { return }
