@@ -40,6 +40,112 @@ enum DesignSystem {
     static let fieldRadius: CGFloat = 9
 
     // MARK: 字体（SF 系统字体，字号 + 字重一起定）
+
+    // MARK: 原型组件（p2k：与 HTML 同尺寸/字号/间距）
+    static func badge(_ text: String, planned: Bool = false, readonly: Bool = false) -> NSTextField {
+        let b = NSTextField(labelWithString: "  \(text)  ")
+        b.font = .systemFont(ofSize: 10.5, weight: .bold)
+        b.textColor = readonly ? mutedText : (planned ? .systemOrange : .systemGreen)
+        b.wantsLayer = true; b.layer?.cornerRadius = 10; b.layer?.masksToBounds = true
+        b.layer?.backgroundColor = (readonly ? card2Background
+            : (planned ? NSColor.systemOrange : NSColor.systemGreen).withAlphaComponent(0.16)).cgColor
+        if readonly || planned { b.layer?.borderWidth = 1; b.layer?.borderColor = protoBorder.cgColor }
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.setContentHuggingPriority(.required, for: .horizontal)
+        return b
+    }
+    static func cardTitle(_ text: String) -> NSTextField {
+        truncatingLabel(text, font: .systemFont(ofSize: 14.5, weight: .semibold), color: protoText)
+    }
+    static func bodyText(_ text: String, size: CGFloat = 13, color: NSColor? = nil) -> NSTextField {
+        wrappingLabel(text, font: .systemFont(ofSize: size), color: color ?? protoText)
+    }
+    static func mutedTextLabel(_ text: String, size: CGFloat = 12.5) -> NSTextField {
+        wrappingLabel(text, font: .systemFont(ofSize: size), color: mutedText)
+    }
+    /// 原型 .btn / .btn.small / .btn.primary：13/12.5 半粗、9/7 圆角、card2 底
+    static func protoButton(_ title: String, primary: Bool = false, small: Bool = false,
+                            target: AnyObject?, action: Selector) -> NSButton {
+        let b = NSButton(title: title, target: target, action: action)
+        b.bezelStyle = .rounded
+        b.font = .systemFont(ofSize: small ? 12.5 : 13, weight: .semibold)
+        if primary { b.bezelColor = accent; b.contentTintColor = .white }
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.heightAnchor.constraint(equalToConstant: small ? 28 : 34).isActive = true
+        return b
+    }
+    static func chip(_ text: String, accentChip: Bool = false) -> NSTextField {
+        let c = NSTextField(labelWithString: "  \(text)  ")
+        c.font = .systemFont(ofSize: 12.5)
+        c.textColor = accentChip ? accent : protoText
+        c.wantsLayer = true; c.layer?.cornerRadius = 12; c.layer?.masksToBounds = true
+        c.layer?.backgroundColor = (accentChip ? accent.withAlphaComponent(0.12) : card2Background).cgColor
+        c.layer?.borderWidth = 1
+        c.layer?.borderColor = (accentChip ? accent : protoBorder).cgColor
+        c.translatesAutoresizingMaskIntoConstraints = false
+        c.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        return c
+    }
+    /// 原型 .detail-row：左 13.5 半粗、右 12.5 muted、上下 9、底分隔线
+    static func detailRow(_ name: String, _ value: String) -> NSView {
+        let l = truncatingLabel(name, font: .systemFont(ofSize: 13.5, weight: .semibold), color: protoText)
+        let r = wrappingLabel(value, font: .systemFont(ofSize: 12.5), color: mutedText)
+        r.alignment = .right
+        let row = NSStackView(views: [l, r]); row.orientation = .horizontal
+        row.alignment = .centerY; row.spacing = 12; row.distribution = .fill
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let wrap = NSStackView(views: [row]); wrap.orientation = .vertical
+        wrap.spacing = 9; wrap.translatesAutoresizingMaskIntoConstraints = false
+        let line = NSBox(); line.boxType = .separator; line.translatesAutoresizingMaskIntoConstraints = false
+        wrap.addArrangedSubview(line)
+        row.widthAnchor.constraint(equalTo: wrap.widthAnchor).isActive = true
+        line.widthAnchor.constraint(equalTo: wrap.widthAnchor).isActive = true
+        return wrap
+    }
+    /// 原型 .bar-row：名 110、轨 8 高 card2、填充 accent→teal、值 52 右对齐
+    static func barRow(_ name: String, fraction: CGFloat, value: String) -> NSView {
+        let l = truncatingLabel(name, font: .systemFont(ofSize: 13), color: protoText)
+        l.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        let track = DynamicColorView(); track.wantsLayer = true
+        track.dynamicBackground = card2Background
+        track.layer?.cornerRadius = 4; track.layer?.masksToBounds = true
+        track.translatesAutoresizingMaskIntoConstraints = false
+        track.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        let fill = DynamicColorView(); fill.wantsLayer = true
+        fill.dynamicBackground = accent; fill.layer?.cornerRadius = 4
+        fill.translatesAutoresizingMaskIntoConstraints = false
+        track.addSubview(fill)
+        NSLayoutConstraint.activate([
+            fill.topAnchor.constraint(equalTo: track.topAnchor),
+            fill.bottomAnchor.constraint(equalTo: track.bottomAnchor),
+            fill.leadingAnchor.constraint(equalTo: track.leadingAnchor),
+            fill.widthAnchor.constraint(equalTo: track.widthAnchor,
+                                        multiplier: max(0.02, min(1, fraction))),
+        ])
+        let v = truncatingLabel(value, font: .systemFont(ofSize: 13), color: mutedText)
+        v.alignment = .right
+        v.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        let row = NSStackView(views: [l, track, v]); row.orientation = .horizontal
+        row.alignment = .centerY; row.spacing = 12
+        row.translatesAutoresizingMaskIntoConstraints = false
+        track.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return row
+    }
+    /// 原型 .grid2：两列等宽、间距 16
+    static func grid2(_ a: NSView, _ b: NSView) -> NSStackView {
+        let row = NSStackView(views: [a, b]); row.orientation = .horizontal
+        row.alignment = .top; row.distribution = .fillEqually; row.spacing = 16
+        row.translatesAutoresizingMaskIntoConstraints = false
+        return row
+    }
+    static func vStack(_ views: [NSView], spacing: CGFloat = 12) -> NSStackView {
+        let st = NSStackView(views: views); st.orientation = .vertical
+        st.alignment = .leading; st.spacing = spacing
+        st.translatesAutoresizingMaskIntoConstraints = false
+        for v in views { v.widthAnchor.constraint(equalTo: st.widthAnchor).isActive = true }
+        return st
+    }
+
     /// 侧边栏分区标题，如「历史记录」：13pt 半粗
     static var sidebarTitleFont: NSFont { .systemFont(ofSize: 13, weight: .semibold) }
     /// 输入区上方的字段标签，如「原文」「译文」「其他引擎」：11pt 半粗，次要色
@@ -79,6 +185,13 @@ enum DesignSystem {
     static var sidebarBackground: NSColor { dynamic(light: (0.925,0.925,0.941), dark: (0.137,0.145,0.176)) } // 原型 --sidebar
     static var windowBackground: NSColor { dynamic(light: (0.965,0.965,0.973), dark: (0.118,0.125,0.149)) } // 原型 --window
     static var cardBackground: NSColor { dynamic(light: (1,1,1), dark: (0.157,0.165,0.2)) } // 原型 --card
+    static var card2Background: NSColor { dynamic(light: (0.941,0.941,0.957), dark: (0.184,0.192,0.235)) } // --card2
+    static var inputBackground: NSColor { dynamic(light: (1,1,1), dark: (0.102,0.11,0.133)) } // --input
+    static var mutedText: NSColor { dynamic(light: (0.431,0.431,0.451), dark: (0.631,0.631,0.667)) } // --muted
+    static var faintText: NSColor { dynamic(light: (0.682,0.682,0.698), dark: (0.431,0.431,0.471)) } // --faint
+    static var protoText: NSColor { dynamic(light: (0.114,0.114,0.122), dark: (0.961,0.961,0.969)) } // --text
+    static var protoBorder: NSColor { dynamic(light: (0.91,0.91,0.91), dark: (0.26,0.27,0.31)) }
+    static var hoverBackground: NSColor { dynamic(light: (0.925,0.925,0.933), dark: (0.18,0.19,0.22)) }
     static func dynamic(light: (CGFloat,CGFloat,CGFloat), dark: (CGFloat,CGFloat,CGFloat)) -> NSColor {
         NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -134,6 +247,7 @@ enum DesignSystem {
         let planned = badge.contains("规划")
         b.textColor = planned ? .systemOrange : .systemGreen
         b.wantsLayer = true; b.layer?.cornerRadius = 10
+        b.layer?.masksToBounds = true
         b.layer?.backgroundColor = (planned ? NSColor.systemOrange : NSColor.systemGreen).withAlphaComponent(0.16).cgColor
         b.translatesAutoresizingMaskIntoConstraints = false
         let row = NSStackView(views: [t, b]); row.orientation = .horizontal
@@ -159,6 +273,7 @@ enum DesignSystem {
         ])
         return box
     }
+
     /// 侧边栏分区标题，如「历史记录」
     static func sidebarTitle(_ title: String) -> NSTextField {
         let label = NSTextField(labelWithString: title)

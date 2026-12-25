@@ -26,17 +26,18 @@ enum SidebarPage: String, CaseIterable {
         }
     }
 
-    /// SF Symbol（统一线性图标，同一粗细；原型 SVG 的正式等价物）
+    /// SF Symbol（统一线性图标，同一粗细；逐个对应原型 SVG：
+    /// 双向箭头 / 鼠标指针 / 取景框 / 柱状图 / 数据库 / 星芒 / 身份卡 / 滑杆 / 信息）
     var symbol: String {
         switch self {
-        case .translate: return "character.bubble"
-        case .popup: return "text.cursor"
-        case .screenshot: return "camera.viewfinder"
+        case .translate: return "arrow.left.arrow.right"
+        case .popup: return "cursorarrow"
+        case .screenshot: return "viewfinder"
         case .statistics: return "chart.bar"
         case .memory: return "cylinder.split.1x2"
         case .soul: return "sparkles"
         case .identity: return "person.text.rectangle"
-        case .settings: return "gearshape"
+        case .settings: return "slider.horizontal.3"
         case .about: return "info.circle"
         }
     }
@@ -49,7 +50,8 @@ enum SidebarPage: String, CaseIterable {
     /// 窄窗侧边栏收为图标栏的宽度阈值（窗口宽小于此值只显图标）
     static let collapseWindowWidth: CGFloat = 920
     static let expandedWidth: CGFloat = 216
-    static let collapsedWidth: CGFloat = 56
+    /// 原型 @media(max-width:900px) 折叠图标栏宽 64（padding 12 + 行宽 40）
+    static let collapsedWidth: CGFloat = 64
 
     static func sidebarWidth(windowWidth: CGFloat) -> CGFloat {
         windowWidth < collapseWindowWidth ? collapsedWidth : expandedWidth

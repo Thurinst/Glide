@@ -366,10 +366,9 @@ final class MemoryPanelWindowController: NSWindowController,
             color: DesignSystem.secondaryText)
         let advanced = NSStackView(views: [moreTitle, filterTitle,
                                            filterRow, quickRow,
-                                           candidateTitle, candidateCard,
                                            profileButton, profileScroll,
                                            privacyRow, excludeRow,
-                                           exportRow, dangerRow])
+                                           dangerRow])
         advanced.orientation = .vertical
         advanced.alignment = .leading
         advanced.spacing = DesignSystem.space8
@@ -390,12 +389,77 @@ final class MemoryPanelWindowController: NSWindowController,
         let pageTitle = DesignSystem.pageHeader("我的记忆", badge: "已实现")
         let pageHint = DesignSystem.pageDescription(
             "先复习；没有到期词就点一个词条加入今日复习。筛选、候选确认和导出删除都在「更多 / 管理记忆」里。")
+        // 原型：三层 layers 卡（Identity 只读 / Soul 可调 / Memory 可确认删除）
+        func layerRow(_ name: String, _ desc: String,
+                      _ badge: String, planned: Bool = false,
+                      readonly: Bool = false) -> NSView {
+            let t = DesignSystem.truncatingLabel(
+                name, font: .systemFont(ofSize: 13.5, weight: .semibold),
+                color: DesignSystem.protoText)
+            let d = DesignSystem.mutedTextLabel(desc)
+            let texts = DesignSystem.vStack([t, d], spacing: 2)
+            let row = NSStackView(views: [
+                texts, DesignSystem.badge(badge, planned: planned,
+                                          readonly: readonly)])
+            row.orientation = .horizontal
+            row.alignment = .centerY
+            row.spacing = 12
+            row.translatesAutoresizingMaskIntoConstraints = false
+            return row
+        }
+        let layersCard = DesignSystem.card(DesignSystem.vStack([
+            layerRow("产品身份 Identity", "Wuglow 是谁、守什么底线。产品定义，改不了。",
+                     "只读 ›", readonly: true),
+            layerRow("Wuglow 的灵魂 Soul", "它怎么说话、怎么取舍译法。你可以调，有版本，可恢复默认。",
+                     "你可调 ›"),
+            layerRow("我的记忆 Memory", "它记住的关于你的事。每条带来源与可信度，你说了算。",
+                     "你可确认 / 删除"),
+        ], spacing: 12))
+        // 本地自动 / AI 辅助 grid2（AI 规划中，不伪装已实现）
+        let localCard = DesignSystem.card(DesignSystem.vStack([
+            DesignSystem.cardTitle("本地自动记忆"),
+            DesignSystem.badge("运行中 · 默认开"),
+            DesignSystem.bodyText(
+                "由本机代码按规则整理查询、朗读与纠错，离线可用、不依赖 AI、不联网。"
+                + "不用开 AI，Wuglow 也会记住——本地记忆是基础，AI 只是可选的整理增强。"),
+            DesignSystem.mutedTextLabel(
+                "采集与检索开关在下方「更多 / 管理记忆」，设置页亦可调整。"),
+        ], spacing: 10))
+        let aiCard = DesignSystem.card(DesignSystem.vStack([
+            DesignSystem.cardTitle("AI 辅助记忆"),
+            DesignSystem.badge("规划中 · 默认关", planned: true),
+            DesignSystem.bodyText(
+                "未开启，尚未实现。规划中开启须先看授权说明（服务商、发送数据、"
+                + "是否离机、费用、保存与生效、取消）；关 AI 辅助 ≠ 关 AI 翻译，"
+                + "也 ≠ 关本地记忆。确认前不生效、不影响翻译。"),
+        ], spacing: 10))
+        let memoryGrid = DesignSystem.grid2(localCard, aiCard)
+        // 来源徽标四类严格区分
+        let badgeRow = NSStackView(views: [
+            DesignSystem.badge("来源：本地规则生成"),
+            DesignSystem.badge("来源：AI 辅助推断（规划中）", planned: true),
+            DesignSystem.badge("来源：用户明确指定"),
+            DesignSystem.badge("来源：用户确认", readonly: true),
+        ])
+        badgeRow.orientation = .horizontal
+        badgeRow.spacing = 8
+        badgeRow.translatesAutoresizingMaskIntoConstraints = false
+        let sourceCard = DesignSystem.card(DesignSystem.vStack([
+            DesignSystem.cardTitle("来源徽标（四类严格区分）"),
+            badgeRow,
+            DesignSystem.mutedTextLabel(
+                "本地规则：本机代码按行为计数/规则整理，离线不联网；"
+                + "AI 推断：规划中，确认后才生效；用户指定优先级最高；"
+                + "用户确认保留原来源依据。推断永远标注为推断，不冒充事实。"),
+        ], spacing: 10))
         let stack = NSStackView(views: [
-            pageTitle, pageHint, feedbackLabel,
+            pageTitle, pageHint, layersCard, memoryGrid, sourceCard,
+            feedbackLabel,
             stepTitle(0, "先想译法，再点「显示译法」，最后标记记得或不记得。"),
             reviewCard,
             stepTitle(1, "搜索或点一行词条，下方详情会显示原文、译法和朗读；再点「加入今日复习」。"),
             searchRow, tableScroll, detailCard, // 列表先于详情，首屏可见
+            candidateTitle, candidateCard, exportRow,
             advButton, advanced, bottomSpacer,
         ])
         stack.orientation = .vertical
