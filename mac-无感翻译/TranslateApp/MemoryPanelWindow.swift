@@ -263,7 +263,7 @@ final class MemoryPanelWindowController: NSWindowController,
         tableScroll.documentView = tableView
         DesignSystem.configureScrollView(tableScroll, bottomInset: 24)
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
-        tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
+        tableScroll.heightAnchor.constraint(equalToConstant: 216).isActive = true
         tableScroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         detailText.textContainerInset = NSSize(width: 10, height: 18)
@@ -386,7 +386,7 @@ final class MemoryPanelWindowController: NSWindowController,
         // 不只靠 contentInset（p2d 实测词条列表滚到底仍贴底被切）。
         let bottomSpacer = NSView()
         bottomSpacer.translatesAutoresizingMaskIntoConstraints = false
-        bottomSpacer.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        bottomSpacer.heightAnchor.constraint(equalToConstant: 36).isActive = true
         let pageTitle = DesignSystem.pageTitle("我的记忆")
         let pageHint = DesignSystem.pageDescription(
             "先复习；没有到期词就点一个词条加入今日复习。筛选、候选确认和导出删除都在「更多 / 管理记忆」里。")
@@ -403,7 +403,7 @@ final class MemoryPanelWindowController: NSWindowController,
         stack.spacing = DesignSystem.space12
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        DesignSystem.configureScrollView(pageScroll, bottomInset: 24)
+        DesignSystem.configureScrollView(pageScroll, bottomInset: 36)
         pageScroll.drawsBackground = false
         pageScroll.borderType = .noBorder
         pageScroll.translatesAutoresizingMaskIntoConstraints = false
@@ -411,18 +411,28 @@ final class MemoryPanelWindowController: NSWindowController,
         doc.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
         pageScroll.documentView = doc
-        content.addSubview(pageScroll)
+        // 外层容器底部留白：页面滚动视口下沿距窗口底 ≥24pt，
+        // 词条列表容器不可能铺到窗口下沿（p2d 实测超出 49px 被裁）。
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(pageScroll)
+        content.addSubview(container)
         NSLayoutConstraint.activate([
-            pageScroll.topAnchor.constraint(equalTo: content.topAnchor),
-            pageScroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            pageScroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            pageScroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            container.topAnchor.constraint(equalTo: content.topAnchor),
+            container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            pageScroll.topAnchor.constraint(equalTo: container.topAnchor),
+            pageScroll.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            pageScroll.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            pageScroll.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -24),
             doc.widthAnchor.constraint(equalTo: pageScroll.contentView.widthAnchor),
             doc.heightAnchor.constraint(greaterThanOrEqualTo: pageScroll.contentView.heightAnchor),
             stack.topAnchor.constraint(equalTo: doc.topAnchor, constant: 26),
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor, constant: 30),
             stack.trailingAnchor.constraint(equalTo: doc.trailingAnchor, constant: -30),
-            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor, constant: -30),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: doc.bottomAnchor, constant: -60),
+            doc.heightAnchor.constraint(greaterThanOrEqualTo: stack.heightAnchor, constant: 86),
         ])
         // 所有区块满宽且可压缩：长文本只能换行/滚动，不能撑宽页面
         for view in stack.arrangedSubviews {
@@ -444,13 +454,15 @@ final class MemoryPanelWindowController: NSWindowController,
         // 求解器会把 doc 压到 clip 高、内容溢出贴底且滚不到最后一行
         // （p2d 实测 AXTable 铺到窗口下沿被切）。区块竖向抗压缩拉高，
         // doc 必须按内容全高生长，页面才能真正滚到底留白。
+        stack.distribution = .fill
         stack.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        stack.setContentHuggingPriority(.required, for: .vertical)
         for view in stack.arrangedSubviews {
             view.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
         }
         tableScroll.setContentCompressionResistancePriority(.required, for: .vertical)
         updateDetailButtons()
-        rootView = pageScroll
+        rootView = container
     }
 
     @objc private func toggleAdvanced() {
