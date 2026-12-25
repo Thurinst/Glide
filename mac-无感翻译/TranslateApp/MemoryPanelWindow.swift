@@ -261,7 +261,7 @@ final class MemoryPanelWindowController: NSWindowController,
         tableView.rowHeight = 24
         let tableScroll = NSScrollView()
         tableScroll.documentView = tableView
-        DesignSystem.configureScrollView(tableScroll, bottomInset: 20)
+        DesignSystem.configureScrollView(tableScroll, bottomInset: 24)
         tableScroll.translatesAutoresizingMaskIntoConstraints = false
         tableScroll.heightAnchor.constraint(equalToConstant: 240).isActive = true
         tableScroll.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -382,6 +382,11 @@ final class MemoryPanelWindowController: NSWindowController,
         advButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         advancedButton = advButton
 
+        // 页尾留白 spacer：滚到底时最后一行/按钮与窗口底边之间留 ≥24pt，
+        // 不只靠 contentInset（p2d 实测词条列表滚到底仍贴底被切）。
+        let bottomSpacer = NSView()
+        bottomSpacer.translatesAutoresizingMaskIntoConstraints = false
+        bottomSpacer.heightAnchor.constraint(equalToConstant: 24).isActive = true
         let pageTitle = DesignSystem.pageTitle("我的记忆")
         let pageHint = DesignSystem.pageDescription(
             "先复习；没有到期词就点一个词条加入今日复习。筛选、候选确认和导出删除都在「更多 / 管理记忆」里。")
@@ -391,7 +396,7 @@ final class MemoryPanelWindowController: NSWindowController,
             reviewCard,
             stepTitle(1, "搜索或点一行词条，下方详情会显示原文、译法和朗读；再点「加入今日复习」。"),
             searchRow, detailCard, tableScroll,
-            advButton, advanced,
+            advButton, advanced, bottomSpacer,
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -435,6 +440,15 @@ final class MemoryPanelWindowController: NSWindowController,
             view.widthAnchor.constraint(equalTo: advanced.widthAnchor).isActive = true
         }
         DesignSystem.preventIntrinsicStretch(stack)
+        // 防竖向压缩：doc 高度只设了 >= clip，若 stack 各区块可被压扁，
+        // 求解器会把 doc 压到 clip 高、内容溢出贴底且滚不到最后一行
+        // （p2d 实测 AXTable 铺到窗口下沿被切）。区块竖向抗压缩拉高，
+        // doc 必须按内容全高生长，页面才能真正滚到底留白。
+        stack.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        for view in stack.arrangedSubviews {
+            view.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        }
+        tableScroll.setContentCompressionResistancePriority(.required, for: .vertical)
         updateDetailButtons()
         rootView = pageScroll
     }

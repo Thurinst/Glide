@@ -185,6 +185,11 @@ final class SettingsWindowController: NSWindowController {
         ])
         // 说明文字宽度钉满内容区；所有控件可压缩，长说明/长选项只能换行或收缩
         DesignSystem.preventIntrinsicStretch(stack)
+        // 防竖向压缩：doc 按内容全高生长，滚到底底部说明不贴边被切
+        stack.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        for view in views {
+            view.setContentCompressionResistancePriority(.defaultHigh, for: .vertical)
+        }
         for view in views {
             // 原型卡片内行项目满宽左对齐；短内容也不靠左下漂移
             if view is NSTextField || view is NSStackView {
@@ -398,17 +403,27 @@ final class SettingsWindowController: NSWindowController {
         root.setCustomSpacing(16, after: pageDesc)
         tabView.setContentHuggingPriority(.defaultLow, for: .vertical)
         root.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(root)
+        // 容器包裹：嵌入侧边栏换父视图后，根 stack 对旧 content 的边距约束会失效
+        // 导致整页贴边（p2d 实测右边距 -1~-7px）。边距改钉在容器内部，
+        // 换父视图只搬容器，左右 30pt 内边距始终保留。
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(root)
+        content.addSubview(container)
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 26),
-            root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 30),
-            root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -30),
-            root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+            container.topAnchor.constraint(equalTo: content.topAnchor),
+            container.leadingAnchor.constraint(equalTo: content.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            container.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            root.topAnchor.constraint(equalTo: container.topAnchor, constant: 26),
+            root.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 30),
+            root.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -30),
+            root.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -16),
             tabView.widthAnchor.constraint(equalTo: root.widthAnchor),
             pageDesc.widthAnchor.constraint(equalTo: root.widthAnchor),
             buttonRow.widthAnchor.constraint(equalTo: root.widthAnchor),
         ])
-        rootView = root
+        rootView = container
     }
 
     // MARK: 读写
