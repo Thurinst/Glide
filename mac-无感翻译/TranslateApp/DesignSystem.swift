@@ -71,7 +71,7 @@ enum DesignSystem {
     static var secondaryText: NSColor { .secondaryLabelColor }
     static var tertiaryText: NSColor { .tertiaryLabelColor }
     static var accent: NSColor { .controlAccentColor }
-    static var accentText: NSColor { .white }
+    static var accentText: NSColor { .selectedMenuItemTextColor }
     static var separator: NSColor { .separatorColor }
     /// 错误语义色：只用于翻译失败等错误状态
     static var error: NSColor { .systemRed }
@@ -119,9 +119,9 @@ enum DesignSystem {
     }
     /// 原型 .card：14pt 圆角、1pt 边框、18/20 内边距。
     static func card(_ content: NSView) -> NSView {
-        let box = NSView(); box.wantsLayer = true
-        box.layer?.backgroundColor = fieldBackground.cgColor
-        box.layer?.borderColor = separator.cgColor
+        let box = DynamicColorView(); box.wantsLayer = true
+        box.dynamicBackground = fieldBackground
+        box.dynamicBorder = separator
         box.layer?.borderWidth = 1
         box.layer?.cornerRadius = 14
         box.translatesAutoresizingMaskIntoConstraints = false
@@ -150,7 +150,7 @@ enum DesignSystem {
     static func statusLabel() -> NSTextField {
         let label = NSTextField(labelWithString: "")
         label.font = statusFont
-        label.textColor = tertiaryText
+        label.textColor = secondaryText
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -205,15 +205,46 @@ enum DesignSystem {
         override var isFlipped: Bool { true }
     }
 
+    /// 动态层颜色视图：layer 的 cgColor 是创建时外观的快照，
+    /// 系统切浅/深色后不会自动更新（实测导航/历史栏/卡片冻结深色 #1E1E1E）。
+    /// 保存语义 NSColor，外观变化时按当前外观重新解析。
+    final class DynamicColorView: NSView {
+        var dynamicBackground: NSColor? { didSet { needsDisplay = true } }
+        var dynamicBorder: NSColor? { didSet { needsDisplay = true } }
+        var onAppearanceChange: (() -> Void)?
+        override var wantsUpdateLayer: Bool { true }
+        override func updateLayer() {
+            layer?.backgroundColor = dynamicBackground?.cgColor
+            layer?.borderColor = dynamicBorder?.cgColor
+        }
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            needsDisplay = true
+            onAppearanceChange?()
+        }
+    }
+    /// 动态边框/底色滚动区（输入/译文框），同理随外观刷新。
+    final class DynamicScrollView: NSScrollView {
+        override var wantsUpdateLayer: Bool { true }
+        override func updateLayer() {
+            layer?.backgroundColor = DesignSystem.fieldBackground.cgColor
+            layer?.borderColor = DesignSystem.separator.cgColor
+        }
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            needsDisplay = true
+        }
+    }
+
     /// 输入区容器：1pt 分隔线边框 + 8pt 圆角 + 文本底色。
     /// 文字直接落底色上看不出边界，加上这层克制的边界才一眼认得出这是可输入区；
     /// 不加投影、不加渐变、不做成大卡片；masksToBounds 让内容裁剪进圆角。
     static func styleFieldScrollView(_ scrollView: NSScrollView) {
         scrollView.wantsLayer = true
-        scrollView.layer?.borderColor = separator.cgColor
+        // 底色/边框由 DynamicScrollView.updateLayer 按当前外观解析，
+        // 这里不写 cgColor 快照，避免切浅色后冻结深色。
         scrollView.layer?.borderWidth = 1
         scrollView.layer?.cornerRadius = fieldRadius
-        scrollView.layer?.backgroundColor = fieldBackground.cgColor
         scrollView.layer?.masksToBounds = true
     }
 

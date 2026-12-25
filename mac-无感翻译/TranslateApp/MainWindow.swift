@@ -106,9 +106,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         guard let content = window?.contentView else { return }
 
         // ---- 左侧：历史记录（侧边栏，全高，浅色底，与主区分区，不用卡片）----
-        let sidebarView = NSView()
+        let sidebarView = DesignSystem.DynamicColorView()
         sidebarView.wantsLayer = true
-        sidebarView.layer?.backgroundColor = DesignSystem.sidebarBackground.cgColor
+        sidebarView.dynamicBackground = DesignSystem.sidebarBackground
         sidebarView.translatesAutoresizingMaskIntoConstraints = false
 
         let historyTitleLabel = DesignSystem.sidebarTitle("历史记录")
@@ -277,7 +277,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         DesignSystem.configureWrappingTextView(inputView)
         inputView.drawsBackground = false
         inputView.backgroundColor = .clear
-        let inputScroll = NSScrollView()
+        let inputScroll = DesignSystem.DynamicScrollView()
         inputScroll.documentView = inputView
         DesignSystem.configureScrollView(inputScroll, bottomInset: 12)
         inputScroll.borderType = .noBorder
@@ -314,7 +314,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         DesignSystem.configureWrappingTextView(outputView)
         outputView.drawsBackground = false
         outputView.backgroundColor = .clear
-        let outputScroll = NSScrollView()
+        let outputScroll = DesignSystem.DynamicScrollView()
         outputScroll.documentView = outputView
         DesignSystem.configureScrollView(outputScroll, bottomInset: 12)
         outputScroll.borderType = .noBorder
@@ -455,10 +455,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     // MARK: 侧边栏壳
 
     private func buildShell(content: NSView) {
-        let nav = NSView()
+        let nav = DesignSystem.DynamicColorView()
         nav.wantsLayer = true
-        nav.layer?.backgroundColor =
-            DesignSystem.sidebarBackground.cgColor
+        nav.dynamicBackground = DesignSystem.sidebarBackground
+        nav.onAppearanceChange = { [weak self] in
+            self?.updateNavSelection()
+        }
         nav.translatesAutoresizingMaskIntoConstraints = false
 
         let brandIcon = NSImageView(image: NSApp.applicationIconImage)
@@ -480,7 +482,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             if page == .memory {
                 let group = DesignSystem.truncatingLabel(
                     "AI 个性化", font: DesignSystem.hintFont,
-                    color: DesignSystem.tertiaryText)
+                    color: DesignSystem.secondaryText)
                 navLabels.append(group)
                 navViews.append(group)
             }
@@ -602,7 +604,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             button.layer?.backgroundColor = selected
                 ? DesignSystem.accent.cgColor : NSColor.clear.cgColor
             button.contentTintColor = selected
-                ? .white : DesignSystem.text
+                ? DesignSystem.accentText : DesignSystem.text
             button.font = .systemFont(
                 ofSize: 13.5, weight: selected ? .semibold : .regular)
         }
@@ -1181,7 +1183,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     /// 统一设置状态栏文字与颜色：错误用红色，其余用三级色
     private func setStatus(_ text: String, isError: Bool = false) {
         statusLabel.stringValue = text
-        statusLabel.textColor = isError ? DesignSystem.error : DesignSystem.tertiaryText
+        statusLabel.textColor = isError ? DesignSystem.error : DesignSystem.secondaryText
     }
 
     /// 设置翻译进行中状态：禁用翻译按钮 + 显示/隐藏加载指示；其余按钮态由 updateActionButtonStates 一并刷新
