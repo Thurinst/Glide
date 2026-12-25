@@ -322,3 +322,16 @@ enum PopupLogic {
         return parts.joined(separator: "\n")
     }
 }
+
+// MARK: 钥匙串惰性读取（p2f）
+enum SecretEditLogic {
+    /// 非机密已配置判断：只看标记/旧明文存在性，不读钥匙串机密。
+    static func isConfigured(flag: Bool, legacyValue: String?) -> Bool {
+        flag || !(legacyValue ?? "").isEmpty
+    }
+    /// 只有用户输入过、或读回后改动过才保存；未读未改留空不清除原 Key。
+    static func shouldSave(dirty: Bool, loadedValue: String?,
+                           currentValue: String) -> Bool {
+        dirty || (loadedValue != nil && loadedValue != currentValue)
+    }
+}

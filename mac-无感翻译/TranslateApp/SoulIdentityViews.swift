@@ -304,7 +304,7 @@ final class FeaturePageView: NSView {
         case .about:
             title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
-            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2e）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：我的记忆词条列表容器不再超出窗口下沿，滚到底最后一行完整可见且底部留白，内层列表仍可滚动。"]
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2f）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：打开设置页不再同步读取钥匙串、不再弹授权框卡住界面；Key 只在点「显示/编辑」或真正使用时异步读取，被拒静默降级。开发包为 adhoc 签名，新构建首次真正使用 Key 时可能需输入一次登录钥匙串密码并点「始终允许」。"]
             actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
         }
         var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }

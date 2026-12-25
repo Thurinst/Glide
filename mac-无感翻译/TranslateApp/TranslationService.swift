@@ -53,6 +53,49 @@ final class TranslateSettings: @unchecked Sendable {
     /// 迁移失败保留旧值继续可用，绝不因迁移丢 Key。
     /// 只读；写入必须走 saveAPIKey 并处理成功/失败结果，禁止属性赋值静默保存。
     var apiKey: String { secret(account: "apiKey", legacyKey: "apiKey") }
+    /// 非机密「已配置」状态（UserDefaults）：仅供 UI 显示/判断入口，
+    /// 打开设置页、弹窗时只读这个标记，绝不为显示状态读钥匙串机密。
+    func isSecretConfigured(account: String, legacyKey: String) -> Bool {
+        SecretEditLogic.isConfigured(
+            flag: d.bool(forKey: "secretConfigured_\(account)"),
+            legacyValue: d.string(forKey: legacyKey))
+    }
+    var hasAPIKeyConfigured: Bool {
+        isSecretConfigured(account: "apiKey", legacyKey: "apiKey")
+    }
+    var hasDeepLKeyConfigured: Bool {
+        isSecretConfigured(account: "deepLKey", legacyKey: "deepLKey")
+    }
+    var hasDeepSeekTTSKeyConfigured: Bool {
+        isSecretConfigured(account: "deepSeekTTSKey", legacyKey: "deepSeekTTSKey")
+            || (apiBaseURL.lowercased().contains("deepseek.com")
+                && hasAPIKeyConfigured)
+    }
+    private func markSecretConfigured(account: String, configured: Bool) {
+        d.set(configured, forKey: "secretConfigured_\(account)")
+    }
+    /// 用户明确点「显示/编辑」时才异步读钥匙串；被拒/取消静默降级
+    /// （failed=true、值为空），不阻塞 UI、不自动重试弹窗。
+    func loadSecretsForEditing(
+        completion: @escaping @Sendable ([String: String], Bool) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            var values: [String: String] = [:]
+            var failed = false
+            for account in ["apiKey", "deepLKey", "deepSeekTTSKey"] {
+                switch KeychainStore.shared.readResult(account: account) {
+                case .found(let v):
+                    values[account] = v
+                    if !v.isEmpty { markSecretConfigured(account: account, configured: true) }
+                case .notFound:
+                    values[account] = d.string(forKey: account) ?? ""
+                case .failed:
+                    failed = true
+                    values[account] = ""
+                }
+            }
+            DispatchQueue.main.async { completion(values, failed) }
+        }
+    }
     var model: String {
         get { d.string(forKey: "model") ?? "gpt-4o-mini" }
         set { d.set(newValue, forKey: "model") }
@@ -62,6 +105,7 @@ final class TranslateSettings: @unchecked Sendable {
 
     private func secret(account: String, legacyKey: String) -> String {
         if let v = KeychainStore.shared.read(account: account), !v.isEmpty {
+            markSecretConfigured(account: account, configured: true)
             return v
         }
         let legacy = d.string(forKey: legacyKey)
@@ -86,6 +130,8 @@ final class TranslateSettings: @unchecked Sendable {
                                           store: KeychainStore.shared)
         if result == .success {
             d.removeObject(forKey: legacyKey)
+            markSecretConfigured(account: account,
+                                 configured: !value.isEmpty)
         }
         return result
     }

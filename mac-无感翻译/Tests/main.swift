@@ -1445,5 +1445,24 @@ check(PopupLogic.followUpContext(original: "brake", translation: "制动",
       explanation: "汽车制动", question: "为什么").contains("解释：汽车制动"),
       "popup followup carries context")
 
+check(SecretEditLogic.isConfigured(flag: true, legacyValue: nil)
+      && SecretEditLogic.isConfigured(flag: false, legacyValue: "k")
+      && !SecretEditLogic.isConfigured(flag: false, legacyValue: nil)
+      && !SecretEditLogic.isConfigured(flag: false, legacyValue: ""),
+      "p2f configured flag without keychain read")
+check(!SecretEditLogic.shouldSave(dirty: false, loadedValue: nil,
+                                  currentValue: ""),
+      "p2f untouched empty field keeps stored key")
+check(SecretEditLogic.shouldSave(dirty: true, loadedValue: nil,
+                                 currentValue: "new")
+      && SecretEditLogic.shouldSave(dirty: true, loadedValue: nil,
+                                    currentValue: ""),
+      "p2f typed value or intentional clear saves")
+check(!SecretEditLogic.shouldSave(dirty: false, loadedValue: "k",
+                                  currentValue: "k")
+      && SecretEditLogic.shouldSave(dirty: false, loadedValue: "k",
+                                    currentValue: "k2"),
+      "p2f revealed key saves only when changed")
+
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILURES")
 exit(failures == 0 ? 0 : 1)

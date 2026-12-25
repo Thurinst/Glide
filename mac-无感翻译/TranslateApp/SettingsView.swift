@@ -56,7 +56,7 @@ private final class HotkeyRecordButton: NSButton {
 }
 
 /// 设置窗口：Apple HIG 风格，分四个标签页：通用 / 翻译服务 / 快捷键 / 关于
-final class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
     // MARK: 通用
     private let launchCheck = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let autoUpdateCheck = NSButton(checkboxWithTitle: "启动时自动检查更新", target: nil, action: nil)
@@ -95,6 +95,14 @@ final class SettingsWindowController: NSWindowController {
     // MARK: 快捷键
     private var hotkeyButtons: [HotkeyRecordButton] = []
     private var rootView: NSView?
+    // 钥匙串惰性读取（p2f）：打开/构建设置页不读机密，字段先空着；
+    // 只有用户输入（dirty）或点「显示/编辑」异步读回后改动才保存，
+    // 留空保持原 Key 不变，绝不因未读而把已存 Key 清掉。
+    private var dirtySecrets: Set<String> = []
+    private var loadedSecrets: [String: String] = [:]
+    private let revealSecretsBtn = NSButton(
+        title: "显示/编辑已保存的 Key（需钥匙串授权）", target: nil, action: nil)
+    private let secretStatusLabel = NSTextField(labelWithString: "")
     // 朗读动态行（§4.9）：没添加 DeepSeek Key 时整行不出现
     private var speechEngineRow: NSView?
     private var deepSeekVoiceRow: NSView?
@@ -307,6 +315,14 @@ final class SettingsWindowController: NSWindowController {
         DesignSystem.flexibleWidth(apiKeyField, preferred: 340)
         DesignSystem.flexibleWidth(modelField, preferred: 200)
         DesignSystem.flexibleWidth(deepLKeyField, preferred: 340)
+        for f in [apiKeyField, deepLKeyField, deepSeekKeyField] { f.delegate = self }
+        revealSecretsBtn.bezelStyle = .rounded
+        revealSecretsBtn.target = self
+        revealSecretsBtn.action = #selector(revealSecrets)
+        secretStatusLabel.font = .systemFont(ofSize: 12)
+        secretStatusLabel.textColor = .secondaryLabelColor
+        secretStatusLabel.lineBreakMode = .byWordWrapping
+        secretStatusLabel.maximumNumberOfLines = 0
         targetPopup.addItems(withTitles: ["自动（有中文→英文，否则→中文）", "固定译成中文", "固定译成英文"])
         targetPopup.target = self
         targetPopup.action = #selector(saveAll)
@@ -327,6 +343,10 @@ final class SettingsWindowController: NSWindowController {
             hint("如 gpt-4o-mini、deepseek-chat、qwen-plus。自动识别时不会中译中/英译英：原文与目标同语言会自动翻转方向；只有在主窗口明确把源和目标选成同一种语言时才走 AI 润色。"),
             sectionHeader("目标语言"),
             row("目标语言：", targetPopup),
+            sectionHeader("已保存的 Key"),
+            revealSecretsBtn,
+            secretStatusLabel,
+            hint("打开设置页不会读取钥匙串：Key 输入框留空表示保持原 Key 不变，输入新值才替换；点上方按钮才会向钥匙串请求读取。开发包为 adhoc 签名，新构建首次真正使用 Key 时 macOS 可能要求输入一次登录钥匙串密码并点「始终允许」，之后同一构建不再弹；拒绝也不会卡住设置页，只是该次读不到 Key。"),
         ])
 
         // ---- 快捷键 ----
@@ -432,9 +452,8 @@ final class SettingsWindowController: NSWindowController {
         let s = TranslateSettings.shared
         enginePopup.selectItem(at: TranslateEngine.allCases.firstIndex(of: s.engine) ?? 0)
         apiBaseField.stringValue = s.apiBaseURL
-        apiKeyField.stringValue = s.apiKey
+        updateSecretPlaceholders()
         modelField.stringValue = s.model
-        deepLKeyField.stringValue = s.deepLKey
         targetPopup.selectItem(at: s.fixedTarget == "auto" ? 0 : (s.fixedTarget == "zh-CN" ? 1 : 2))
         launchCheck.state = s.launchAtLogin ? .on : .off
         autoUpdateCheck.state = s.autoCheckForUpdates ? .on : .off
@@ -454,7 +473,6 @@ final class SettingsWindowController: NSWindowController {
         englishVoicePopup.selectItem(at: englishVoiceIDs.firstIndex(of: s.englishVoiceID) ?? 0)
         speechEnginePopup.selectItem(at: s.speechEngine == "deepseek" ? 1 : 0)
         deepSeekVoicePopup.selectItem(at: s.deepSeekVoice == "tide" ? 1 : 0)
-        deepSeekKeyField.stringValue = s.deepSeekTTSKey
         googleCheck.state = s.isEngineEnabled(.googleFree) ? .on : .off
         deepLCheck.state = s.isEngineEnabled(.deepL) ? .on : .off
         aiCheck.state = s.isEngineEnabled(.openAI) ? .on : .off
@@ -470,9 +488,10 @@ final class SettingsWindowController: NSWindowController {
         // §4.9 动态语音：没添加 DeepSeek Key（专用或 AI 复用）时，
         // 朗读引擎与 DeepSeek 音色整行不出现、不占位；
         // 添加后自动出现；移除正在用的 Key 自动回退系统语音。
-        let resolvedKey = TranslateSettings.shared.resolvedDeepSeekTTSKey
+        // 只看非机密已配置标记，不为显示状态读钥匙串
         let providers = SpeechEngineAvailability.availableProviders(
-            resolvedDeepSeekKey: resolvedKey)
+            resolvedDeepSeekKey: TranslateSettings.shared
+                .hasDeepSeekTTSKeyConfigured ? "configured" : "")
         let hasDeepSeek = providers.contains(.deepseek)
         speechEngineRow?.isHidden = !hasDeepSeek
         deepSeekVoiceRow?.isHidden = !hasDeepSeek
@@ -530,16 +549,18 @@ final class SettingsWindowController: NSWindowController {
         let s = TranslateSettings.shared
         s.engine = TranslateEngine.allCases[enginePopup.indexOfSelectedItem]
         s.apiBaseURL = apiBaseField.stringValue.trimmingCharacters(in: .whitespaces)
-        let apiKeyResult = s.saveAPIKey(apiKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        let apiKeyResult = saveSecretIfEdited(
+            account: "apiKey", field: apiKeyField) { s.saveAPIKey($0) }
         s.model = modelField.stringValue.trimmingCharacters(in: .whitespaces)
-        let deepLKeyResult = s.saveDeepLKey(deepLKeyField.stringValue.trimmingCharacters(in: .whitespaces))
-        let deepSeekKeyResult = s.saveDeepSeekTTSKey(deepSeekKeyField.stringValue.trimmingCharacters(in: .whitespaces))
+        let deepLKeyResult = saveSecretIfEdited(
+            account: "deepLKey", field: deepLKeyField) { s.saveDeepLKey($0) }
+        let deepSeekKeyResult = saveSecretIfEdited(
+            account: "deepSeekTTSKey", field: deepSeekKeyField) {
+            s.saveDeepSeekTTSKey($0) }
         let results = [apiKeyResult, deepLKeyResult, deepSeekKeyResult]
         if results.contains(where: { $0 != .success }) {
-            // 保存失败：不落明文，恢复输入框并按失败类型如实提示
-            apiKeyField.stringValue = s.apiKey
-            deepLKeyField.stringValue = s.deepLKey
-            deepSeekKeyField.stringValue = s.deepSeekTTSKey
+            // 保存失败：不落明文、不回读钥匙串（避免再次弹窗），
+            // 输入框保留用户刚输入的值，按失败类型如实提示
             let alert = NSAlert()
             alert.messageText = "API Key 保存失败"
             if results.contains(.readbackMismatchRollbackFailed) {
@@ -581,6 +602,72 @@ final class SettingsWindowController: NSWindowController {
         UserDefaults.standard.set(clipboardCheck.state == .on, forKey: "clipboardFallback")
         updateFieldVisibility()
         applyLaunchAtLogin()
+    }
+
+    // MARK: 钥匙串惰性读取（p2f）
+
+    func controlTextDidChange(_ obj: Notification) {
+        guard let field = obj.object as? NSTextField else { return }
+        if field === apiKeyField { dirtySecrets.insert("apiKey") }
+        if field === deepLKeyField { dirtySecrets.insert("deepLKey") }
+        if field === deepSeekKeyField { dirtySecrets.insert("deepSeekTTSKey") }
+    }
+
+    private func updateSecretPlaceholders() {
+        let s = TranslateSettings.shared
+        func ph(_ configured: Bool) -> String {
+            configured ? "已配置（留空保持不变，输入新值替换）"
+                       : "未配置，输入 Key"
+        }
+        apiKeyField.placeholderString = ph(s.hasAPIKeyConfigured)
+        deepLKeyField.placeholderString = ph(s.hasDeepLKeyConfigured)
+        deepSeekKeyField.placeholderString = ph(
+            s.isSecretConfigured(account: "deepSeekTTSKey",
+                                 legacyKey: "deepSeekTTSKey"))
+    }
+
+    /// 只有用户输入过、或读回后改动过的字段才写钥匙串；
+    /// 未读未改一律跳过，留空绝不清除已存 Key。
+    private func saveSecretIfEdited(
+        account: String, field: NSSecureTextField,
+        save: (String) -> SecretMigration.SaveResult
+    ) -> SecretMigration.SaveResult {
+        let value = field.stringValue.trimmingCharacters(in: .whitespaces)
+        let edited = SecretEditLogic.shouldSave(
+            dirty: dirtySecrets.contains(account),
+            loadedValue: loadedSecrets[account], currentValue: value)
+        guard edited else { return .success }
+        let result = save(value)
+        if result == .success {
+            dirtySecrets.remove(account)
+            loadedSecrets[account] = value
+            updateSecretPlaceholders()
+        }
+        return result
+    }
+
+    /// 用户明确点击才异步读钥匙串；被拒/取消静默降级，不重试弹窗。
+    @objc private func revealSecrets() {
+        revealSecretsBtn.isEnabled = false
+        secretStatusLabel.stringValue = "正在读取钥匙串…"
+        TranslateSettings.shared.loadSecretsForEditing { [weak self] values, failed in
+            guard let self else { return }
+            self.revealSecretsBtn.isEnabled = true
+            if failed {
+                self.secretStatusLabel.stringValue =
+                    "钥匙串读取被拒绝或已取消，已静默降级：设置页可正常使用，留空保持原 Key 不变；需要时再点一次，或在弹窗里输入登录钥匙串密码并点「始终允许」。"
+                return
+            }
+            self.loadedSecrets = values
+            self.apiKeyField.stringValue = values["apiKey"] ?? ""
+            self.deepLKeyField.stringValue = values["deepLKey"] ?? ""
+            self.deepSeekKeyField.stringValue = values["deepSeekTTSKey"] ?? ""
+            self.dirtySecrets.removeAll()
+            self.secretStatusLabel.stringValue =
+                "已读回保存的 Key，可直接编辑；改动后点保存生效，清空并保存则删除该 Key。"
+            self.updateSecretPlaceholders()
+            self.updateFieldVisibility()
+        }
     }
 
     /// 开机自启：macOS 13+ SMAppService；未签名/临时签名可能注册失败，失败只忽略

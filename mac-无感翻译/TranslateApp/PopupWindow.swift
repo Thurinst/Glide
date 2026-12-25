@@ -312,27 +312,27 @@ final class PopupWindow: NSPanel {
     private func refreshExplanationVisibility() {
         let on = TranslateSettings.shared.popupShowExplanation
         explainButton.contentTintColor = on ? .controlAccentColor : nil
-        let ai = PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey)
+        let ai = TranslateSettings.shared.hasAPIKeyConfigured
         if on && !ai {
             explanationTitle.isHidden = false
             explanationLabel.isHidden = false
             explanationLabel.stringValue = "配置 AI 引擎（填 AI API Key）后可看解释；Google/DeepL 机翻不生成解释。"
         } else {
             let show = PopupLogic.showsExplanation(
-                showExplanation: on, apiKey: TranslateSettings.shared.apiKey)
+                showExplanation: on, apiKey: TranslateSettings.shared.hasAPIKeyConfigured ? "configured" : "")
                 && !currentExplanation.isEmpty
             explanationTitle.isHidden = !show
             explanationLabel.isHidden = !show
             if show { explanationLabel.stringValue = currentExplanation }
         }
         followUpRow.isHidden = !PopupLogic.showsFollowUp(
-            apiKey: TranslateSettings.shared.apiKey)
+            apiKey: TranslateSettings.shared.hasAPIKeyConfigured ? "configured" : "")
         resizeToContent()
     }
 
     private func fetchExplanationIfNeeded() {
         guard TranslateSettings.shared.popupShowExplanation,
-              PopupLogic.aiConfigured(apiKey: TranslateSettings.shared.apiKey),
+              TranslateSettings.shared.hasAPIKeyConfigured,
               !currentOriginal.isEmpty, !currentTranslation.isEmpty,
               currentExplanation.isEmpty else { return }
         let gen = generation
