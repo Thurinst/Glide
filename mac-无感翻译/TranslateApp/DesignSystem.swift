@@ -26,7 +26,7 @@ enum DesignSystem {
 
     // MARK: 尺寸
     /// 侧边栏宽度
-    static let sidebarWidth: CGFloat = 230
+    static let sidebarWidth: CGFloat = 216
     /// 图标按钮尺寸（28pt，好点）
     static let iconButtonSize: CGFloat = 28
     /// 图标按钮里的 SF Symbol 字号
@@ -37,7 +37,7 @@ enum DesignSystem {
     /// 历史记录行高
     static let historyRowHeight: CGFloat = 52
     /// 输入区圆角（克制，不用大圆角卡片）
-    static let fieldRadius: CGFloat = 8
+    static let fieldRadius: CGFloat = 9
 
     // MARK: 字体（SF 系统字体，字号 + 字重一起定）
     /// 侧边栏分区标题，如「历史记录」：13pt 半粗
@@ -70,13 +70,22 @@ enum DesignSystem {
     static var text: NSColor { .labelColor }
     static var secondaryText: NSColor { .secondaryLabelColor }
     static var tertiaryText: NSColor { .tertiaryLabelColor }
-    static var accent: NSColor { .controlAccentColor }
+    static var accent: NSColor { NSColor(red: 0.04, green: 0.52, blue: 1, alpha: 1) } // 原型 --accent #0a84ff
     static var accentText: NSColor { .selectedMenuItemTextColor }
     static var separator: NSColor { .separatorColor }
     /// 错误语义色：只用于翻译失败等错误状态
     static var error: NSColor { .systemRed }
     /// 侧边栏背景：比主区深/浅一档，形成分区，不用卡片
-    static var sidebarBackground: NSColor { .controlBackgroundColor }
+    static var sidebarBackground: NSColor { dynamic(light: (0.925,0.925,0.941), dark: (0.137,0.145,0.176)) } // 原型 --sidebar
+    static var windowBackground: NSColor { dynamic(light: (0.965,0.965,0.973), dark: (0.118,0.125,0.149)) } // 原型 --window
+    static var cardBackground: NSColor { dynamic(light: (1,1,1), dark: (0.157,0.165,0.2)) } // 原型 --card
+    static func dynamic(light: (CGFloat,CGFloat,CGFloat), dark: (CGFloat,CGFloat,CGFloat)) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = isDark ? dark : light
+            return NSColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
+        }
+    }
     /// 输入区底色：系统文本底色（浅色白、深色深灰），与窗口底色拉开一档，
     /// 让可编辑区域一眼能认出来；不写死十六进制，深浅色自动适配
     static var fieldBackground: NSColor { .textBackgroundColor }
@@ -117,10 +126,25 @@ enum DesignSystem {
         label.translatesAutoresizingMaskIntoConstraints = false
         return label
     }
+    /// 原型页头：24pt 标题 + 状态徽标（已实现绿 / 规划中橙），不伪装。
+    static func pageHeader(_ title: String, badge: String) -> NSView {
+        let t = pageTitle(title)
+        let b = NSTextField(labelWithString: "  \(badge)  ")
+        b.font = .systemFont(ofSize: 10.5, weight: .bold)
+        let planned = badge.contains("规划")
+        b.textColor = planned ? .systemOrange : .systemGreen
+        b.wantsLayer = true; b.layer?.cornerRadius = 10
+        b.layer?.backgroundColor = (planned ? NSColor.systemOrange : NSColor.systemGreen).withAlphaComponent(0.16).cgColor
+        b.translatesAutoresizingMaskIntoConstraints = false
+        let row = NSStackView(views: [t, b]); row.orientation = .horizontal
+        row.alignment = .centerY; row.spacing = 9
+        row.translatesAutoresizingMaskIntoConstraints = false
+        return row
+    }
     /// 原型 .card：14pt 圆角、1pt 边框、18/20 内边距。
     static func card(_ content: NSView) -> NSView {
         let box = DynamicColorView(); box.wantsLayer = true
-        box.dynamicBackground = fieldBackground
+        box.dynamicBackground = cardBackground
         box.dynamicBorder = separator
         box.layer?.borderWidth = 1
         box.layer?.cornerRadius = 14

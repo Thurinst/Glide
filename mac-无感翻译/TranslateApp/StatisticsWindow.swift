@@ -179,7 +179,7 @@ final class StatisticsWindowController: NSWindowController,
         footnoteLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         footnoteLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        let title = DesignSystem.pageTitle("使用统计")
+        let title = DesignSystem.pageHeader("使用统计", badge: "已实现")
         let desc = DesignSystem.pageDescription("只记录你做过什么、多少次；点指标卡查看同一时间窗的明细，不推断掌握程度。")
 
         let stack = NSStackView(views: [

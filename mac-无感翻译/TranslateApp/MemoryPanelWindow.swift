@@ -387,7 +387,7 @@ final class MemoryPanelWindowController: NSWindowController,
         let bottomSpacer = NSView()
         bottomSpacer.translatesAutoresizingMaskIntoConstraints = false
         bottomSpacer.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        let pageTitle = DesignSystem.pageTitle("我的记忆")
+        let pageTitle = DesignSystem.pageHeader("我的记忆", badge: "已实现")
         let pageHint = DesignSystem.pageDescription(
             "先复习；没有到期词就点一个词条加入今日复习。筛选、候选确认和导出删除都在「更多 / 管理记忆」里。")
         let stack = NSStackView(views: [

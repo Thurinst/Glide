@@ -412,7 +412,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
         buttonRow.orientation = .horizontal
         buttonRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let pageTitle = DesignSystem.pageTitle("设置")
+        let pageTitle = DesignSystem.pageHeader("设置", badge: "已实现")
         let pageDesc = DesignSystem.pageDescription("开关与快捷键改完立即生效并自动保存；只有 Key、接口地址、模型等文本框需点右下按钮保存。")
         let root = NSStackView(views: [pageTitle, pageDesc, tabView, buttonRow])
         root.orientation = .vertical

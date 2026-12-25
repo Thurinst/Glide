@@ -15,7 +15,14 @@ private func pageTitle(_ text: String, symbol: String) -> NSView {
     icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
     let label = DesignSystem.truncatingLabel(
         text, font: .systemFont(ofSize: 24, weight: .bold))
-    let row = NSStackView(views: [icon, label])
+    let badgeText = text.contains("灵魂") ? "代码已实现，真机未验" : (text.contains("身份") ? "只读" : "已实现")
+    let badgeLabel = NSTextField(labelWithString: "  \(badgeText)  ")
+    badgeLabel.font = .systemFont(ofSize: 10.5, weight: .bold)
+    badgeLabel.textColor = .systemGreen
+    badgeLabel.wantsLayer = true; badgeLabel.layer?.cornerRadius = 10
+    badgeLabel.layer?.backgroundColor = NSColor.systemGreen.withAlphaComponent(0.16).cgColor
+    badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+    let row = NSStackView(views: [icon, label, badgeLabel])
     row.orientation = .horizontal
     row.alignment = .centerY
     row.spacing = DesignSystem.space8
@@ -305,7 +312,7 @@ final class FeaturePageView: NSView {
         case .about:
             title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
-            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2h）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：按原 HTML 原型恢复「产品身份」单独页，侧栏恢复原型 9 页；关于页只保留版本/作者与更新入口，身份介绍不再重复。"]
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2i）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：按原 HTML 原型逐页对照整改——导航四分组（翻译/统计/AI 个性化/设置）、窗口 1180、原型配色与 14pt 卡片、各页标题状态徽标；规划中功能不伪装已实现。"]
             actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
         }
         var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }

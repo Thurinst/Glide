@@ -92,7 +92,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     }()
 
     convenience init() {
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 680),
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 724),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
         win.title = "无感翻译"
@@ -512,12 +512,14 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         brandRow.spacing = DesignSystem.space8
         brandRow.translatesAutoresizingMaskIntoConstraints = false
 
-        var navViews: [NSView] = [brandRow]
+        var navViews: [NSView] = []
+        // 原型导航分组：翻译 / 统计 / AI 个性化 / 设置
+        let groupOf: [SidebarPage: String] = [.translate: "翻译", .statistics: "统计", .memory: "AI 个性化", .settings: "设置"]
         for page in SidebarPage.allCases {
-            if page == .memory {
+            if let g = groupOf[page] {
                 let group = DesignSystem.truncatingLabel(
-                    "AI 个性化", font: DesignSystem.hintFont,
-                    color: DesignSystem.secondaryText)
+                    g, font: .systemFont(ofSize: 11, weight: .bold),
+                    color: DesignSystem.tertiaryText)
                 navLabels.append(group)
                 navViews.append(group)
             }
@@ -541,8 +543,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let navStack = NSStackView(views: navViews)
         navStack.orientation = .vertical
         navStack.alignment = .leading
-        navStack.spacing = DesignSystem.space4
-        navStack.setCustomSpacing(DesignSystem.space16, after: brandRow)
+        navStack.spacing = 2
         navStack.translatesAutoresizingMaskIntoConstraints = false
         nav.addSubview(navStack)
         for view in navViews where view is NSButton {
