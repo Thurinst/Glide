@@ -186,6 +186,9 @@ final class SoulPageView: NSView {
         reset.bezelStyle = .rounded
         reset.translatesAutoresizingMaskIntoConstraints = false
         views.append(reset)
+        let exportStyle = NSButton(title: "导出 STYLE.md", target: self, action: #selector(exportStyleMD))
+        exportStyle.bezelStyle = .rounded; exportStyle.translatesAutoresizingMaskIntoConstraints = false
+        views.append(exportStyle)
         views.append(wrappingLabel(
             "生效范围：偏好已注入 AI 引擎的翻译提示，改完下一次 AI 翻译即生效；Google/DeepL 没有提示词通道，不受这些偏好影响（记忆术语仍会保护）。核心原则随版本更新，"
             + "普通设置不暴露系统提示词编辑，避免误改降低翻译质量。",
@@ -206,6 +209,16 @@ final class SoulPageView: NSView {
         save()
     }
 
+    @objc private func exportStyleMD() {
+        save()
+        let dir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/无感翻译/TranslationMemory")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("STYLE.md")
+        let md = "# STYLE\n\n规则版本 \(SoulRules.version)\n\n当前策略：\(prefs.previewText)\n"
+        try? md.write(to: url, atomically: true, encoding: .utf8)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
     @objc private func toggled(_ sender: NSButton) {
         guard let field = sender.identifier?.rawValue else { return }
         prefs.setValue(sender.state == .on, for: field)
