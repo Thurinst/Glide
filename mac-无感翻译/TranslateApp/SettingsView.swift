@@ -400,11 +400,10 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
         let tabView = NSTabView()
         tabView.addTabViewItem(generalTab)
         tabView.addTabViewItem(serviceTab)
-        tabView.addTabViewItem(hotkeyTab)
-        tabView.addTabViewItem(aboutTab)
+        tabView.addTabViewItem(hotkeyTab) // 关于已合并到侧栏「关于」页，设置内不再重复
         tabView.translatesAutoresizingMaskIntoConstraints = false
 
-        let saveBtn = NSButton(title: "保存", target: self, action: #selector(saveAll))
+        let saveBtn = NSButton(title: "保存 Key 与服务设置", target: self, action: #selector(saveAll))
         saveBtn.bezelStyle = .rounded
         saveBtn.keyEquivalent = "\r"
         let saveSpacer = NSView()
@@ -414,7 +413,7 @@ final class SettingsWindowController: NSWindowController, NSTextFieldDelegate {
         buttonRow.translatesAutoresizingMaskIntoConstraints = false
 
         let pageTitle = DesignSystem.pageTitle("设置")
-        let pageDesc = DesignSystem.pageDescription("通用、翻译服务、快捷键与关于；所有内容从页面顶部开始排布。")
+        let pageDesc = DesignSystem.pageDescription("开关与快捷键改完立即生效并自动保存；只有 Key、接口地址、模型等文本框需点右下按钮保存。")
         let root = NSStackView(views: [pageTitle, pageDesc, tabView, buttonRow])
         root.orientation = .vertical
         root.alignment = .leading

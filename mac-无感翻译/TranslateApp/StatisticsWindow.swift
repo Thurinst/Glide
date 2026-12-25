@@ -56,7 +56,8 @@ final class StatisticsWindowController: NSWindowController,
                               action: #selector(metricTapped(_:)))
         button.identifier = NSUserInterfaceItemIdentifier(kind.rawValue)
         button.bezelStyle = .rounded
-        button.font = .systemFont(ofSize: 20, weight: .semibold)
+        button.font = .systemFont(ofSize: 17, weight: .semibold) // 数字不溢出卡片
+        button.lineBreakMode = .byTruncatingTail
         button.toolTip = "查看\(kind.title) ›（\(caption)）"
         button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         button.translatesAutoresizingMaskIntoConstraints = false
@@ -321,6 +322,12 @@ final class StatisticsWindowController: NSWindowController,
 
     // MARK: 明细表（内部滚动，长文本截断不横滚）
 
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        let row = drilldownTable.selectedRow
+        guard row >= 0, row < drilldownRows.count else { return }
+        let item = drilldownRows[row]
+        drilldownNoteLabel.stringValue = "完整内容：\(item.text)\n\(item.detail)"
+    }
     func numberOfRows(in tableView: NSTableView) -> Int {
         drilldownRows.count
     }

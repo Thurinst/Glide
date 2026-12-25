@@ -15,6 +15,7 @@ struct HistoryRecord: Codable, Identifiable {
     var favorite: Bool
     var sourceLang: String
     var targetLang: String
+    var count: Int = 1 // 重复翻译只留一条，记次数
 
     init(source: String, translation: String, engine: String, sourceLang: String = "", targetLang: String = "") {
         self.id = UUID()
@@ -28,7 +29,7 @@ struct HistoryRecord: Codable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, source, translation, engine, date, favorite, sourceLang, targetLang
+        case id, source, translation, engine, date, favorite, sourceLang, targetLang, count
     }
 
     /// 旧 history.json 里没有 sourceLang / targetLang 字段时，解码不崩，默认为 ""
@@ -42,6 +43,7 @@ struct HistoryRecord: Codable, Identifiable {
         favorite = try c.decode(Bool.self, forKey: .favorite)
         sourceLang = try c.decodeIfPresent(String.self, forKey: .sourceLang) ?? ""
         targetLang = try c.decodeIfPresent(String.self, forKey: .targetLang) ?? ""
+        count = try c.decodeIfPresent(Int.self, forKey: .count) ?? 1
     }
 
     /// 显示用，如 "en → zh"；旧记录语言缺失时返回 ""
@@ -88,10 +90,18 @@ final class HistoryStore {
 
     /// 新记录插到最前面；相同原文去重（删旧的再插）
     func add(source: String, translation: String, engine: String, sourceLang: String = "", targetLang: String = "") {
-        let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 脏前缀：OCR/剪贴板常带 "1.add" 这类序号粘连，去掉数字+点粘连前缀
+        if let r = trimmed.range(of: #"^\d+\.(?=[A-Za-z])"#, options: .regularExpression) {
+            trimmed = String(trimmed[r.upperBound...])
+        }
         guard !trimmed.isEmpty, !translation.isEmpty else { return }
+        let old = records.first { $0.source == trimmed }
         records.removeAll { $0.source == trimmed }
-        records.insert(HistoryRecord(source: trimmed, translation: translation, engine: engine, sourceLang: sourceLang, targetLang: targetLang), at: 0)
+        var rec = HistoryRecord(source: trimmed, translation: translation, engine: engine, sourceLang: sourceLang, targetLang: targetLang)
+        rec.count = (old?.count ?? 0) + 1
+        rec.favorite = old?.favorite ?? false
+        records.insert(rec, at: 0)
         if records.count > HistoryStore.maxRecords {
             records = Array(records.prefix(HistoryStore.maxRecords))
         }

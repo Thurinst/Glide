@@ -9,6 +9,8 @@ import Foundation
 
 enum SidebarPage: String, CaseIterable {
     case translate, popup, screenshot, statistics, memory, soul, identity, settings, about
+    /// 产品身份已合并进「关于」，导航不再单列（case 保留兼容旧引用）
+    static var allCases: [SidebarPage] { [.translate,.popup,.screenshot,.statistics,.memory,.soul,.settings,.about] }
 
     var title: String {
         switch self {
@@ -232,6 +234,23 @@ struct SoulPreferences: Equatable {
         }
     }
 
+    static var current: SoulPreferences {
+        var p = SoulPreferences.default
+        for (field,key) in keys where UserDefaults.standard.object(forKey:key) != nil {
+            p.setValue(UserDefaults.standard.bool(forKey:key), for: field)
+        }
+        return p
+    }
+    /// 注入 AI 引擎系统提示（Google/DeepL 无提示词通道，不生效，界面如实说明）
+    var promptSection: String {
+        var r=["用户翻译偏好（灵魂规则）："]
+        r.append(accuracyFirst ? "准确性优先，宁可生硬不改原意。" : "流畅优先，表达自然像母语。")
+        if keepTerminology { r.append("保留专业术语与缩写原文或已确认译法。") }
+        if showAlternatives { r.append("多义不确定时在译文后简短列出其他可能译法。") }
+        r.append(formalStyle ? "使用正式表达。" : "使用自然口语表达。")
+        if explainWhenNeeded { r.append("专业或易误解处补一句简短说明。") }
+        return r.joined(separator:" ")
+    }
     /// 一句话预览（设置页实时预览当前生效策略）
     var previewText: String {
         var parts: [String] = []

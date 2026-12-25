@@ -230,7 +230,7 @@ final class MemoryPanelWindowController: NSWindowController,
         let reviewButtons = buttonRow([revealReviewButton, rememberedButton,
                                        forgottenButton])
         let reviewHint = DesignSystem.wrappingLabel(
-            "没有到期词也没关系：在下面点一个词条，再点「加入今日复习」，它会立刻出现在这里。",
+            "先自己想译法，再点「显示译法」对照：点「记得」下次间隔拉长（至少约6天）；点「不记得」约1天后再出现。没有到期词时在下面点词条加入今日复习。",
             font: DesignSystem.hintFont, color: DesignSystem.secondaryText)
         let reviewStack = NSStackView(views: [learningSummaryLabel, reviewScroll,
                                               reviewButtons, reviewHint])
@@ -242,9 +242,9 @@ final class MemoryPanelWindowController: NSWindowController,
 
         // 第二步：词条列表（截断）+ 详情（换行滚动）
         let columns: [(String, String, CGFloat, CGFloat)] = [
-            ("lemma", "词条", 260, 140), ("lang", "语言", 56, 44),
-            ("translate", "翻译", 56, 44), ("days", "独立天", 64, 48),
-            ("tags", "标签", 150, 80),
+            ("lemma", "查过的词/句", 260, 140), ("lang", "语言", 56, 44),
+            ("translate", "查过次数", 72, 56), ("days", "出现天数", 72, 56),
+            ("tags", "分类标签", 150, 80),
         ]
         for (id, title, width, minWidth) in columns {
             let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
@@ -395,7 +395,7 @@ final class MemoryPanelWindowController: NSWindowController,
             stepTitle(0, "先想译法，再点「显示译法」，最后标记记得或不记得。"),
             reviewCard,
             stepTitle(1, "搜索或点一行词条，下方详情会显示原文、译法和朗读；再点「加入今日复习」。"),
-            searchRow, detailCard, tableScroll,
+            searchRow, tableScroll, detailCard, // 列表先于详情，首屏可见
             advButton, advanced, bottomSpacer,
         ])
         stack.orientation = .vertical
@@ -788,7 +788,7 @@ final class MemoryPanelWindowController: NSWindowController,
         let text: String
         switch id {
         case "lemma": text = LongTextLayout.truncated(st.lemma, limit: 60)
-        case "lang": text = st.lang
+        case "lang": text = st.lang == "zh" ? "中文" : (st.lang == "en" ? "英文" : st.lang)
         case "translate": text = "\(st.windowTranslateCount)"
         case "days": text = "\(st.distinctDays)"
         case "tags": text = LongTextLayout.truncated(
@@ -841,7 +841,7 @@ final class MemoryPanelWindowController: NSWindowController,
                     + "上下文：\(detail.presentation.context.isEmpty ? (apps.isEmpty ? "无" : apps) : detail.presentation.context)\n"
                     + "出现过的 App：\(apps.isEmpty ? "无" : apps)\n\n"
                     + "记录：\(detail.evidenceSummary)\n"
-                    + "标签：\(detail.state.tags.isEmpty ? "无" : detail.state.tags.joined(separator: ", "))\n"
+                    + "分类标签（系统按查词情况自动打的分类，如高发/难记）：\(detail.state.tags.isEmpty ? "无" : detail.state.tags.joined(separator: ", "))\n"
                     + "下一步：点「加入今日复习」去第一步复习，或确认/纠正译法。"
                 self.candidateStatusLabel.stringValue =
                     MemoryFlow.candidateStatusText(status: status)

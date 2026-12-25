@@ -259,9 +259,9 @@ enum DesignSystem {
         button.font = toolbarButtonFont
         button.contentTintColor = secondaryText
         button.toolTip = tooltip
-        button.imageHugsTitle = true
+        button.imageHugsTitle = false // 图标与文字留间隙，不贴在一起
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 46).isActive = true
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 56).isActive = true
         return button
     }
 

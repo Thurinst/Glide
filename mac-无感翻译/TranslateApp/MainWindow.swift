@@ -12,6 +12,15 @@ private final class PassthroughLabel: NSTextField {
 /// 源语言与目标语言相同时自动走 AI 润色模式（需填 AI Key）。
 /// 视觉原则：文字是主角，不用圆角卡片；全窗口只有一个主操作（翻译按钮），其余都是安静的次要操作；
 /// 侧边栏用浅色底分区，工作台是编辑器风格（文字直接落在窗口底色上，标签在上、细分隔线分区）。
+/// 历史栏拖动分隔条：左右拖动调整历史/翻译面板宽度
+private final class SplitterView: NSView {
+    var onDrag: ((CGFloat) -> Void)?
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    override func mouseDragged(with event: NSEvent) { onDrag?(event.deltaX) }
+    override func mouseUp(with event: NSEvent) {
+        UserDefaults.standard.set(Double(frame.origin.x), forKey: "historyPanelWidth")
+    }
+}
 final class MainWindowController: NSWindowController, NSTableViewDataSource, NSTableViewDelegate, NSControlTextEditingDelegate, NSSearchFieldDelegate, NSTextViewDelegate {
 
     private let inputView = NSTextView()
@@ -29,6 +38,11 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
     private let outputPlaceholderLabel = PassthroughLabel(labelWithString: "输入译文，会自动翻回原文…")
     /// 主操作按钮（全窗口唯一的主操作），buildUI 里用 DesignSystem.primaryButton 生成
     private var translateButton: NSButton!
+    private lazy var historyWidthConstraint: NSLayoutConstraint = {
+        let saved = UserDefaults.standard.double(forKey: "historyPanelWidth")
+        let w = saved >= 200 && saved <= 440 ? saved : 300 // 默认历史更宽，译文不留大片空白
+        return NSLayoutConstraint(item: NSView(), attribute: .width, relatedBy: .equal, toItem: nil, attribute: .notAnAttribute, multiplier: 1, constant: w)
+    }()
     /// 次要操作按钮（提为属性，供禁用态管理）
     private var copyButton: NSButton!
     private var speakSourceButton: NSButton!
@@ -366,7 +380,13 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let actionSpacer = NSView()
         actionSpacer.translatesAutoresizingMaskIntoConstraints = false
         actionSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let actionRow = NSStackView(views: [translateButton, actionSpacer, copyButton, teachButton, speakSourceButton, speakButton])
+        translateButton.title = "重新翻译"
+        translateButton.toolTip = "输入停顿或按回车会自动翻译；此按钮仅在自动翻译失败时手动重试，不是必经步骤"
+        let autoHint = DesignSystem.wrappingLabel("输入停顿或按回车自动翻译", font: DesignSystem.hintFont, color: DesignSystem.secondaryText)
+        let sourceActionRow = NSStackView(views: [speakSourceButton, actionSpacer, autoHint, translateButton])
+        sourceActionRow.orientation = .horizontal; sourceActionRow.alignment = .centerY
+        sourceActionRow.spacing = DesignSystem.space12; sourceActionRow.translatesAutoresizingMaskIntoConstraints = false
+        let actionRow = NSStackView(views: [speakButton, copyButton, teachButton])
         actionRow.orientation = .horizontal
         actionRow.alignment = .centerY
         actionRow.spacing = DesignSystem.space12
@@ -383,7 +403,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         statusRow.spacing = DesignSystem.space4
         statusRow.translatesAutoresizingMaskIntoConstraints = false
 
-        let mainStack = NSStackView(views: [langRow, polishHintLabel, inputCaption, inputScroll, fieldDivider, outputCaption, outputScroll, alternatesTitleLabel, alternatesLabel, actionRow, statusRow])
+        let mainStack = NSStackView(views: [langRow, polishHintLabel, inputCaption, inputScroll, sourceActionRow, fieldDivider, outputCaption, outputScroll, alternatesTitleLabel, alternatesLabel, actionRow, statusRow])
         mainStack.orientation = .vertical
         mainStack.alignment = .leading
         mainStack.spacing = DesignSystem.space8
@@ -407,11 +427,25 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         translatePage.addSubview(sidebarView)
         translatePage.addSubview(divider)
         translatePage.addSubview(mainStack)
+        historyWidthConstraint = sidebarView.widthAnchor.constraint(equalToConstant: historyWidthConstraint.constant)
+        let splitter = SplitterView()
+        splitter.translatesAutoresizingMaskIntoConstraints = false
+        splitter.onDrag = { [weak self] dx in
+            guard let self else { return }
+            self.historyWidthConstraint.constant = min(440, max(200, self.historyWidthConstraint.constant + dx))
+        }
+        translatePage.addSubview(splitter)
+        NSLayoutConstraint.activate([
+            splitter.topAnchor.constraint(equalTo: translatePage.topAnchor),
+            splitter.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
+            splitter.leadingAnchor.constraint(equalTo: sidebarView.trailingAnchor, constant: -4),
+            splitter.widthAnchor.constraint(equalToConstant: 9),
+        ])
         NSLayoutConstraint.activate([
             sidebarView.topAnchor.constraint(equalTo: translatePage.topAnchor),
             sidebarView.leadingAnchor.constraint(equalTo: translatePage.leadingAnchor),
             sidebarView.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
-            sidebarView.widthAnchor.constraint(equalToConstant: DesignSystem.sidebarWidth),
+            historyWidthConstraint,
             divider.topAnchor.constraint(equalTo: translatePage.topAnchor),
             divider.bottomAnchor.constraint(equalTo: translatePage.bottomAnchor),
             divider.leadingAnchor.constraint(equalTo: sidebarView.trailingAnchor),
@@ -428,6 +462,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             fieldDivider.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             alternatesLabel.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             actionRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
+            sourceActionRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             statusRow.widthAnchor.constraint(equalTo: mainStack.widthAnchor),
             // 原文区固定高，译文区撑满剩余空间（译文是主角）
             inputScroll.heightAnchor.constraint(equalToConstant: DesignSystem.inputHeight),
@@ -591,7 +626,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         let collapsed = target == SidebarPage.collapsedWidth
         for label in navLabels { label.isHidden = collapsed }
         for (page, button) in navButtons {
-            button.title = collapsed ? "" : page.title
+            button.title = collapsed ? "" : "  " + page.title // 选中高亮内左内边距，图标文字不贴边
             button.imagePosition = collapsed ? .imageOnly : .imageLeading
         }
     }
@@ -690,7 +725,7 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
         polishHintLabel.stringValue = isPolish ? "润色模式：源语言与目标语言相同，将使用 AI 大模型润色 / 纠错（需在设置里填 AI Key）" : ""
         // 非润色模式时整行隐藏，不占竖向空间
         polishHintLabel.isHidden = !isPolish
-        translateButton.title = isPolish ? "润色" : "翻译"
+        translateButton.title = isPolish ? "润色" : "重新翻译"
     }
 
     @objc private func swapLanguages() {

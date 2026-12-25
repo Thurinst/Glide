@@ -80,9 +80,9 @@ private func scrollingPage(title: NSView, body: NSStackView) -> NSView {
         doc.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
         doc.heightAnchor.constraint(greaterThanOrEqualTo: scroll.contentView.heightAnchor),
     ])
-    for view in body.arrangedSubviews {
+    for view in body.arrangedSubviews where !(view is NSButton) {
         view.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
-    }
+    } // 按钮保持普通宽度，不做超长整行
     DesignSystem.preventIntrinsicStretch(body)
     return container
 }
@@ -173,13 +173,14 @@ final class SoulPageView: NSView {
         previewLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         previewLabel.translatesAutoresizingMaskIntoConstraints = false
         views.append(previewLabel)
+        views.append(wrappingLabel("恢复默认只重置上面六项翻译偏好，不删记忆、不改设置页与快捷键。", font: DesignSystem.hintFont, color: DesignSystem.secondaryText))
         let reset = NSButton(title: "恢复默认规则", target: self,
                              action: #selector(resetDefaults))
         reset.bezelStyle = .rounded
         reset.translatesAutoresizingMaskIntoConstraints = false
         views.append(reset)
         views.append(wrappingLabel(
-            "说明：偏好已保存并在此预览；核心原则随版本更新，"
+            "生效范围：偏好已注入 AI 引擎的翻译提示，改完下一次 AI 翻译即生效；Google/DeepL 没有提示词通道，不受这些偏好影响（记忆术语仍会保护）。核心原则随版本更新，"
             + "普通设置不暴露系统提示词编辑，避免误改降低翻译质量。",
             font: DesignSystem.hintFont,
             color: DesignSystem.tertiaryText))
@@ -295,22 +296,27 @@ final class FeaturePageView: NSView {
         switch kind {
         case .popup:
             title = SidebarPage.popup.title; symbol = SidebarPage.popup.symbol
-            lines = ["在任意 App 里选中文字，或双击单词，译文会以小弹窗出现。", "已实现：翻译+解释可开关同时呈现（解释需配置 AI 引擎），🔊原文、🔊译文、⧉复制、纠正译法，底部可继续提问（仅配置 AI 引擎时显示）。", "顶栏可拖动；点「📌 置顶」后点别处不消失，未置顶时点击外部关闭；Esc 随时关闭。"]
+            lines = ["是什么：在任意 App 里选中文字或双击单词，译文以小弹窗就地出现，不用切窗口、不用复制粘贴。", "怎么用：①拖拽选中或双击单词；②先出「译」小按钮，点按才翻译（可在设置改成自动弹）；③弹窗里朗读原文/译文、复制译文、纠正译法。", "效果预览：点下方按钮会弹出真实弹窗（示例词 volume → 音量），可拖动顶栏、点「📌 置顶」固定、Esc 或点外部关闭。", "解释与追问：配置 AI 引擎后可开翻译+解释同屏、底部继续提问；Google/DeepL 不硬凑解释。", "开关位置：设置 → 通用可分别开关拖拽划词、双击选词、点击「译」才翻译。"]
             actions = [("演示划词弹窗", #selector(showDemoPopup))]
         case .screenshot:
             title = SidebarPage.screenshot.title; symbol = SidebarPage.screenshot.symbol
-            lines = ["按 ⌥S 后框选屏幕文字，本地 OCR 识别后翻译；⌥⇧S 为静默 OCR，只复制识别文字。", "框选时按 Esc、右键或点小框可取消；重复触发不会叠加遮罩。", "P1/后续待做：冻结选区、动态选区、定点预设三模式。当前交付现有截图翻译与静默 OCR 真实入口。"]
+            lines = ["是什么：屏幕上选不中的文字（图片、PDF 扫描件、视频字幕、远程桌面）框选后本地 OCR 识别并翻译，识别在本机完成不上传图片。", "怎么用：①按 ⌥S；②拖框圈住文字松开；③译文弹窗出现，可朗读/复制。⌥⇧S 静默 OCR 只把识别文字复制到剪贴板，不翻译。", "与划词区别：能选中文字用划词（更快、更准）；选不中才用截图 OCR。", "安全取消：框选时按 Esc、右键或点小框取消；重复按 ⌥S 不会叠加遮罩，Esc 随时能退出。", "示例状态：识别不到文字时会明确提示，不会假装翻译成功。"]
             actions = [("开始截图翻译", #selector(startScreenshot)), ("开始静默 OCR", #selector(startSilentOCR))]
         case .about:
             title = SidebarPage.about.title; symbol = SidebarPage.about.symbol
             let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"
-            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2f）", "作者：Pudding", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：浅色/深色模式全 App 配色统一（导航、历史栏、记忆卡片随系统外观）；打开设置页不再同步读取钥匙串、不再弹授权框卡住界面；Key 只在点「显示/编辑」或真正使用时异步读取，被拒静默降级。开发包为 adhoc 签名，新构建首次真正使用 Key 时可能需输入一次登录钥匙串密码并点「始终允许」。"]
+            lines = ["无感翻译 Wuglow", "版本 \(v)（开发包 2.3.0-p2g）", "作者：Pudding", "\(ProductIdentity.positioning) · \(ProductIdentity.mission)", "\(ProductIdentity.summary)", "身份：Wuglow 是谁（本页）；灵魂：如何工作；记忆：了解你什么，可改可删；统计只记做过什么。推断永远标注，未确认不生效。它不是聊天人设。", "菜单栏划词翻译：选中文字自动翻译，截图 OCR 离线识别，记忆与统计保存在本机。", "本批已修：按原型重构主窗口（导航内边距、历史栏可拖宽、原文/译文操作分置、重新翻译为手动重试）、划词/截图页说明填实、按钮普通宽度、统计数字不溢出且点行看完整内容、历史去重记次数、脏前缀清理、记忆字段改名、灵魂偏好注入 AI 翻译、产品身份合并进关于、设置删重复关于页。"]
             actions = [("检查更新…", #selector(checkUpdates)), ("检查辅助功能权限", #selector(checkPermission))]
         }
         var views: [NSView] = lines.map { wrappingLabel($0, font: DesignSystem.secondaryButtonFont, color: DesignSystem.text) }
+        let btnRow = NSStackView()
+        btnRow.orientation = .horizontal; btnRow.spacing = DesignSystem.space12
+        btnRow.translatesAutoresizingMaskIntoConstraints = false
         for (name, sel) in actions {
-            let b = NSButton(title: name, target: self, action: sel); b.bezelStyle = .rounded; views.append(b)
+            let b = NSButton(title: name, target: self, action: sel); b.bezelStyle = .rounded
+            b.translatesAutoresizingMaskIntoConstraints = false; btnRow.addArrangedSubview(b)
         }
+        views.append(btnRow)
         views.append(statusLabel)
         let body = NSStackView(views: views)
         let page = scrollingPage(title: pageTitle(title, symbol: symbol), body: body)

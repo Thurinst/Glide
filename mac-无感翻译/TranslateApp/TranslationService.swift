@@ -535,7 +535,7 @@ final class TranslationService: @unchecked Sendable {
         let sourceName = source == "auto" ? "auto-detected language" : (source == "en" ? "English" : "Chinese")
         let memorySection = MemoryInjection.promptSection(ctx)
         return try await openAIChat(
-            system: (memorySection.isEmpty ? "" : memorySection + "\n")
+            system: SoulPreferences.current.promptSection + "\n" + (memorySection.isEmpty ? "" : memorySection + "\n")
                 + "You are a professional translator. Translate the user text from \(sourceName) into \(targetName). Return ONLY the translation, no explanation, no quotes, no pinyin. Preserve line breaks and formatting. Keep acronyms, proper nouns, product and standard names, and code identifiers in their original form. If the entire input is a single acronym or abbreviation, do not translate it literally; return it in the form: ACRONYM (full form, brief meaning in \(targetName)). Prefer the technical or professional meaning of terms over everyday meanings.",
             user: text)
     }
