@@ -52,6 +52,9 @@ enum DesignSystem {
         if readonly || planned { b.layer?.borderWidth = 1; b.layer?.borderColor = protoBorder.cgColor }
         b.translatesAutoresizingMaskIntoConstraints = false
         b.setContentHuggingPriority(.required, for: .horizontal)
+        b.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        b.lineBreakMode = .byTruncatingTail
+        b.maximumNumberOfLines = 1
         return b
     }
     static func cardTitle(_ text: String) -> NSTextField {

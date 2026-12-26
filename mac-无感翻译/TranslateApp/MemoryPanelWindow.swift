@@ -407,6 +407,14 @@ final class MemoryPanelWindowController: NSWindowController,
             row.translatesAutoresizingMaskIntoConstraints = false
             return row
         }
+        // 徽标保持胶囊宽靠左，不被 vStack 满宽拉成整条
+        func badgeLine(_ badge: NSTextField) -> NSView {
+            let row = NSStackView(views: [badge, NSView()])
+            row.orientation = .horizontal
+            row.spacing = 0
+            row.translatesAutoresizingMaskIntoConstraints = false
+            return row
+        }
         let layersCard = DesignSystem.card(DesignSystem.vStack([
             layerRow("产品身份 Identity", "Wuglow 是谁、守什么底线。产品定义，改不了。",
                      "只读 ›", readonly: true),
@@ -418,7 +426,7 @@ final class MemoryPanelWindowController: NSWindowController,
         // 本地自动 / AI 辅助 grid2（AI 规划中，不伪装已实现）
         let localCard = DesignSystem.card(DesignSystem.vStack([
             DesignSystem.cardTitle("本地自动记忆"),
-            DesignSystem.badge("运行中 · 默认开"),
+            badgeLine(DesignSystem.badge("运行中 · 默认开")),
             DesignSystem.bodyText(
                 "由本机代码按规则整理查询、朗读与纠错，离线可用、不依赖 AI、不联网。"
                 + "不用开 AI，Wuglow 也会记住——本地记忆是基础，AI 只是可选的整理增强。"),
@@ -427,7 +435,7 @@ final class MemoryPanelWindowController: NSWindowController,
         ], spacing: 10))
         let aiCard = DesignSystem.card(DesignSystem.vStack([
             DesignSystem.cardTitle("AI 辅助记忆"),
-            DesignSystem.badge("规划中 · 默认关", planned: true),
+            badgeLine(DesignSystem.badge("规划中 · 默认关", planned: true)),
             DesignSystem.bodyText(
                 "未开启，尚未实现。规划中开启须先看授权说明（服务商、发送数据、"
                 + "是否离机、费用、保存与生效、取消）；关 AI 辅助 ≠ 关 AI 翻译，"
@@ -435,13 +443,23 @@ final class MemoryPanelWindowController: NSWindowController,
         ], spacing: 10))
         let memoryGrid = DesignSystem.grid2(localCard, aiCard)
         // 来源徽标四类严格区分
+        // 四徽标两行排布：单行 intrinsic 约 560pt 会撑宽整页、
+        // 挤压左侧导航（p2k 真机导航变窄根因之一）
+        func badgePair(_ a: NSTextField, _ b: NSTextField) -> NSStackView {
+            let row = NSStackView(views: [a, b, NSView()])
+            row.orientation = .horizontal
+            row.spacing = 8
+            row.translatesAutoresizingMaskIntoConstraints = false
+            return row
+        }
         let badgeRow = NSStackView(views: [
-            DesignSystem.badge("来源：本地规则生成"),
-            DesignSystem.badge("来源：AI 辅助推断（规划中）", planned: true),
-            DesignSystem.badge("来源：用户明确指定"),
-            DesignSystem.badge("来源：用户确认", readonly: true),
+            badgePair(DesignSystem.badge("来源：本地规则生成"),
+                      DesignSystem.badge("来源：AI 辅助推断（规划中）", planned: true)),
+            badgePair(DesignSystem.badge("来源：用户明确指定"),
+                      DesignSystem.badge("来源：用户确认", readonly: true)),
         ])
-        badgeRow.orientation = .horizontal
+        badgeRow.orientation = .vertical
+        badgeRow.alignment = .leading
         badgeRow.spacing = 8
         badgeRow.translatesAutoresizingMaskIntoConstraints = false
         let sourceCard = DesignSystem.card(DesignSystem.vStack([

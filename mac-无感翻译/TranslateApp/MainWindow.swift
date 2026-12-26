@@ -32,6 +32,9 @@ private final class NavButton: NSButton {
     private var isHovered = false
     private var isCollapsed = false
     private var badgeCount = 0
+    private var expandedConstraints: [NSLayoutConstraint] = []
+    private var iconLeading: NSLayoutConstraint?
+    private var iconCenterX: NSLayoutConstraint?
 
     init(page: SidebarPage, target: AnyObject?, action: Selector) {
         super.init(frame: .zero)
@@ -71,18 +74,24 @@ private final class NavButton: NSButton {
         addSubview(iconView)
         addSubview(titleLabel)
         addSubview(badgeLabel)
-        NSLayoutConstraint.activate([
-            iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+        iconLeading = iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
+        iconCenterX = iconView.centerXAnchor.constraint(equalTo: centerXAnchor)
+        // 折叠时必须停用标题/角标约束：隐藏视图约束仍参与求解，
+        // 否则 64 宽里塞不下会把图标压没（p2k 真机只剩蓝块）。
+        expandedConstraints = [
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeLabel.leadingAnchor, constant: -8),
+            badgeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            badgeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 18),
+        ]
+        NSLayoutConstraint.activate(expandedConstraints + [
+            iconLeading!,
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconView.widthAnchor.constraint(equalToConstant: 20),
             iconView.heightAnchor.constraint(equalToConstant: 20),
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 10),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeLabel.leadingAnchor, constant: -8),
-            badgeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             badgeLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             badgeLabel.heightAnchor.constraint(equalToConstant: 18),
-            badgeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 18),
         ])
         applyColors()
     }
@@ -123,6 +132,10 @@ private final class NavButton: NSButton {
         isSelectedPage = selected
         isCollapsed = collapsed
         titleLabel.isHidden = collapsed
+        // 折叠：停用展开约束、图标居中；展开：全部恢复
+        NSLayoutConstraint.deactivate(collapsed ? expandedConstraints : [iconCenterX!])
+        NSLayoutConstraint.activate(collapsed ? [iconCenterX!] : expandedConstraints)
+        iconLeading?.isActive = !collapsed
         refreshBadgeVisibility()
         applyColors()
     }
@@ -933,6 +946,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
             self?.updateNavSelection()
         }
         nav.translatesAutoresizingMaskIntoConstraints = false
+        // 导航宽不可被内容页撑改：内容过宽只能在内容区内压缩/换行，
+        // 求解器不得拿导航宽度找补（p2k 点记忆页导航变窄且不恢复）。
+        nav.setContentCompressionResistancePriority(.required, for: .horizontal)
+        nav.setContentHuggingPriority(.required, for: .horizontal)
+        pageContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        pageContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
         var navViews: [NSView] = []
         // 原型导航分组：翻译 / 统计 / AI 个性化 / 设置
@@ -1102,9 +1121,9 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
 
     func showPage(_ page: SidebarPage) {
         currentPage = page
-        for (p, view) in embeddedPages {
-            view.isHidden = p != page
-        }
+        // 非当前页移出层级而非仅隐藏：隐藏视图的约束仍参与布局，
+        // 记忆页宽内容会持续挤压导航，切回其他页也不恢复（p2k 大 bug）。
+        for view in embeddedPages.values { view.removeFromSuperview() }
         if embeddedPages[page] == nil {
             let view: NSView
             switch page {
@@ -1137,11 +1156,12 @@ final class MainWindowController: NSWindowController, NSTableViewDataSource, NST
                 view = settingsWC?.embeddableContentView ?? NSView()
             }
             embeddedPages[page] = view
-            // 统计/记忆/设置根视图需要内距；灵魂/身份页自带内距
-            let inset: CGFloat = 0
-            pinPage(view, inset: inset)
         }
-        embeddedPages[page]?.isHidden = false
+        if let view = embeddedPages[page] {
+            view.isHidden = false
+            pinPage(view, inset: 0)
+        }
+        applySidebarCollapse()
         // 切页刷新对应数据（统计/记忆/设置与独立窗口同一数据源）
         switch page {
         case .translate: updateEngineHint()
